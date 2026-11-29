@@ -19,10 +19,41 @@ use App\App;
 use RateLimit\Rate;
 use App\Helpers\ApiResponse;
 use App\Controllers\User\ChatbotController;
+use App\Controllers\User\ChatToolApprovalController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\RouteCollection;
 
 return function (RouteCollection $routes): void {
+    App::getInstance(true)->registerAuthRoute(
+        $routes,
+        'user-chatbot-tool-approvals',
+        '/api/user/chatbot/conversations/{id}/approvals',
+        static fn (Request $request, array $args) => (new ChatToolApprovalController())->index($request, (int) $args['id']),
+        ['GET'],
+        Rate::perMinute(60),
+        'user-chatbot-tool-approvals',
+    );
+
+    App::getInstance(true)->registerAuthRoute(
+        $routes,
+        'user-chatbot-tool-approval-detail',
+        '/api/user/chatbot/approvals/{id}',
+        static fn (Request $request, array $args) => (new ChatToolApprovalController())->show($request, $args['id']),
+        ['GET'],
+        Rate::perMinute(30),
+        'user-chatbot-tool-approval-detail',
+    );
+
+    App::getInstance(true)->registerAuthRoute(
+        $routes,
+        'user-chatbot-tool-approval-decision',
+        '/api/user/chatbot/approvals/{id}/decision',
+        static fn (Request $request, array $args) => (new ChatToolApprovalController())->decide($request, $args['id']),
+        ['POST'],
+        Rate::perMinute(15),
+        'user-chatbot-tool-approval-decision',
+    );
+
     App::getInstance(true)->registerAuthRoute(
         $routes,
         'user-chatbot-chat',

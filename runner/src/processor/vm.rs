@@ -270,18 +270,15 @@ async fn process_vm_task_inner(pool: &MySqlPool, task_id: &str, encryption_key: 
                             
                             if let Some(node) = node_row {
                                 let client = build_proxmox_client(&node, encryption_key)?;
-                                match handle_backup_task(pool, task_id, &task, &meta, &client).await {
-                                    Ok(_) => {
-                                        return Ok(());
-                                    }
-                                    Err(e) => {
-                                        mark_failed(pool, task_id, &format!("{}", e)).await?;
-                                        return Ok(());
-                                    }
+                                if let Err(error) = handle_backup_task(pool, task_id, &task, &meta, &client).await {
+                                    // Proxmox completed successfully. A missing or ambiguous archive
+                                    // listing is retried by backup reconciliation.
+                                    warn!("Backup {} awaits archive reconciliation: {}", task_id, error);
                                 }
                             }
+                            return Ok(());
                         }
-                        
+
                         // Clear UPID and continue to next step
                         sqlx::query("UPDATE featherpanel_vm_tasks SET upid = '' WHERE task_id = ?")
                             .bind(task_id)
@@ -675,11 +672,21 @@ async fn handle_backup_task(
 }
 
 fn backup_filename_from_log(lines: &[Value], vmid: u32) -> Option<String> {
-    let pattern = regex::Regex::new(&format!(r#"vzdump-(?:qemu|lxc)-{}-[^\s'"/]+"#, vmid)).ok()?;
-    let names: HashSet<String> = lines.iter().filter_map(|line| line["t"].as_str())
-        .flat_map(|text| pattern.find_iter(text).map(|found| found.as_str().to_string()).collect::<Vec<_>>())
+    static ARCHIVE_LINE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r#"(?i)\bcreating vzdump archive\s+['"]([^'"\r\n]+)['"]"#)
+            .expect("valid archive log pattern")
+    });
+    let name_pattern = regex::Regex::new(&format!(
+        r"^vzdump-(?:qemu|lxc)-{}-[0-9_:-]+\.(?:tar|vma)(?:\.(?:gz|lzo|zst))?$", vmid
+    )).ok()?;
+    let names: HashSet<_> = lines
+        .iter()
+        .filter_map(|line| line["t"].as_str())
+        .flat_map(|text| ARCHIVE_LINE.captures_iter(text))
+        .filter_map(|captures| captures.get(1).and_then(|path| path.as_str().rsplit('/').next()))
+        .filter(|name| name_pattern.is_match(name))
         .collect();
-    if names.len() == 1 { names.into_iter().next() } else { None }
+    if names.len() == 1 { names.into_iter().next().map(str::to_owned) } else { None }
 }
 
 async fn get_backup_info_from_task_log(client: &ProxmoxClient, node: &str, upid: &str, vmid: u32) -> Result<Value> {
@@ -715,6 +722,16 @@ async fn get_backup_info_from_task_log(client: &ProxmoxClient, node: &str, upid:
 #[cfg(test)]
 mod backup_recovery_tests {
     use super::*;
+    #[test]
+    fn lxc_suspend_log_ignores_temporary_sync_directory() {
+        let lines = vec![
+            json!({"t": "INFO: starting final sync to /var/lib/vz/dump/vzdump-lxc-5002-2026_11_29-16_06_00.tmp"}),
+            json!({"t": "INFO: creating vzdump archive '/var/lib/vz/dump/vzdump-lxc-5002-2026_11_29-16_06_00.tar.zst'"}),
+            json!({"t": "INFO: Backup job finished successfully"}),
+        ];
+        assert_eq!(backup_filename_from_log(&lines, 5002).as_deref(), Some("vzdump-lxc-5002-2026_11_29-16_06_00.tar.zst"));
+    }
+
     #[test]
     fn archive_identity_is_scoped_to_vm_and_task_log() {
         let lines = vec![json!({"t": "creating vzdump archive '/mnt/storage/dump/vzdump-qemu-103-2026_10_06-12_00_00.vma.zst'"})];

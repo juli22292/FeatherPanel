@@ -48,6 +48,68 @@ class ChatbotRuntime
         $emit($type, $payload);
     }
 
+    /** Read complete JSON arguments, including braces and escaped quotes in file content. */
+    public static function toolSpans(string $response): array
+    {
+        $calls = [];
+        $offset = 0;
+        $length = strlen($response);
+        while (preg_match('/TOOL_CALL:\s*(\w+)\s*(\{)/', $response, $matches, PREG_OFFSET_CAPTURE, $offset)) {
+            $start = $matches[2][1];
+            $offset = $start + 1;
+            $depth = 0;
+            $quoted = false;
+            $escaped = false;
+            for ($index = $start; $index < $length; ++$index) {
+                $char = $response[$index];
+                if ($quoted) {
+                    if ($escaped) {
+                        $escaped = false;
+                    } elseif ($char === '\\') {
+                        $escaped = true;
+                    } elseif ($char === '"') {
+                        $quoted = false;
+                    }
+                } elseif ($char === '"') {
+                    $quoted = true;
+                } elseif ($char === '{') {
+                    ++$depth;
+                } elseif ($char === '}' && --$depth === 0) {
+                    $offset = $index + 1;
+                    $params = json_decode(substr($response, $start, $offset - $start), true);
+                    $calls[] = [
+                        'tool' => $matches[1][0], 'params' => is_array($params) ? $params : null,
+                        'start' => $matches[0][1], 'end' => $offset,
+                    ];
+                    break;
+                }
+            }
+        }
+
+        return $calls;
+    }
+
+    public static function parseToolCalls(string $response): array
+    {
+        $calls = [];
+        foreach (self::toolSpans($response) as $call) {
+            if ($call['params'] !== null) {
+                $calls[] = ['tool' => $call['tool'], 'params' => $call['params']];
+            }
+        }
+
+        return $calls;
+    }
+
+    public static function removeToolCalls(string $response): string
+    {
+        foreach (array_reverse(self::toolSpans($response)) as $call) {
+            $response = substr_replace($response, '', $call['start'], $call['end'] - $call['start']);
+        }
+
+        return preg_replace('/TOOL_CALL:[^\r\n]*/', '', $response);
+    }
+
     public static function toolActivity(array $toolCall, array $toolResult, int $iteration): array
     {
         return [

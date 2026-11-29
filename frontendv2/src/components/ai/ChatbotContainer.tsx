@@ -22,6 +22,7 @@ import Image from 'next/image';
 import { Send, Loader2, X, Bot, MessageSquare, Clock, Trash2, Plus, AlertTriangle, Menu } from 'lucide-react';
 import { Button } from '@/components/featherui/Button';
 import { toast } from 'sonner';
+import { ChatToolApprovals } from './ChatToolApprovals';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useTranslation } from '@/contexts/TranslationContext';
@@ -548,56 +549,34 @@ export default function ChatbotContainer({ open, onClose, mode = 'server', vdsIn
                 }
 
                 if (serverUuid) {
-                    const destructiveActions = ['stop', 'restart', 'kill'];
-                    if (destructiveActions.includes(command.action)) {
-                        showConfirmation(
-                            t('chatbot.confirmActionServer', { action: command.action }),
-                            t('chatbot.confirmActionServerDescription', {
-                                action: command.action,
-                                server: serverName || serverUuid,
-                            }),
-                            t('chatbot.actionServer', {
-                                action: command.action.charAt(0).toUpperCase() + command.action.slice(1),
-                            }),
-                            'destructive',
-                            async () => {
-                                try {
-                                    const result = await executeServerPowerAction(command.action!, serverUuid!, t);
-                                    if (result.success) {
-                                        const actionKey = `${command.action}edServer`;
-                                        showActionNotification(
-                                            t(`chatbot.${actionKey}`, { server: serverName || serverUuid }),
-                                            'success',
-                                        );
-                                    } else {
-                                        showActionNotification(result.message, 'error');
-                                    }
-                                } catch (error) {
-                                    console.error('Failed to execute action:', error);
-                                    showActionNotification(t('chatbot.failedToExecuteAction'), 'error');
+                    showConfirmation(
+                        t('chatbot.confirmActionServer', { action: command.action }),
+                        t('chatbot.confirmActionServerDescription', {
+                            action: command.action,
+                            server: serverName || serverUuid,
+                        }),
+                        t('chatbot.actionServer', {
+                            action: command.action.charAt(0).toUpperCase() + command.action.slice(1),
+                        }),
+                        command.action === 'start' ? 'default' : 'destructive',
+                        async () => {
+                            try {
+                                const result = await executeServerPowerAction(command.action!, serverUuid!, t);
+                                if (result.success) {
+                                    const actionKey = `${command.action}edServer`;
+                                    showActionNotification(
+                                        t(`chatbot.${actionKey}`, { server: serverName || serverUuid }),
+                                        'success',
+                                    );
+                                } else {
+                                    showActionNotification(result.message, 'error');
                                 }
-                            },
-                        );
-                    } else {
-                        showActionNotification(
-                            t('chatbot.startingServer', { server: serverName || serverUuid }),
-                            'pending',
-                        );
-                        try {
-                            const result = await executeServerPowerAction(command.action, serverUuid, t);
-                            if (result.success) {
-                                showActionNotification(
-                                    t('chatbot.startedServer', { server: serverName || serverUuid }),
-                                    'success',
-                                );
-                            } else {
-                                showActionNotification(result.message, 'error');
+                            } catch (error) {
+                                console.error('Failed to execute action:', error);
+                                showActionNotification(t('chatbot.failedToExecuteAction'), 'error');
                             }
-                        } catch (error) {
-                            console.error('Failed to execute action:', error);
-                            showActionNotification(t('chatbot.failedToExecuteAction'), 'error');
-                        }
-                    }
+                        },
+                    );
                 } else {
                     showActionNotification(
                         t('chatbot.couldNotFindServer', {
@@ -1419,7 +1398,7 @@ export default function ChatbotContainer({ open, onClose, mode = 'server', vdsIn
                                                                             >
                                                                                 {message.content || message.isTyping ? (
                                                                                     <div
-                                                                                        className={`prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 ${
+                                                                                        className={`prose prose-sm dark:prose-invert prose-code:before:content-none prose-code:after:content-none max-w-none text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 ${
                                                                                             message.role === 'user'
                                                                                                 ? 'prose-p:text-primary-foreground prose-li:text-primary-foreground prose-strong:text-primary-foreground prose-a:text-primary-foreground prose-headings:text-primary-foreground'
                                                                                                 : 'prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground prose-a:text-primary prose-headings:text-foreground'
@@ -1429,7 +1408,7 @@ export default function ChatbotContainer({ open, onClose, mode = 'server', vdsIn
                                                                                             remarkPlugins={[remarkGfm]}
                                                                                             components={{
                                                                                                 pre: ({ children }) => (
-                                                                                                    <pre className='my-3 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-100 shadow-inner'>
+                                                                                                    <pre className='my-3 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-100 shadow-inner [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-inherit'>
                                                                                                         {children}
                                                                                                     </pre>
                                                                                                 ),
@@ -1704,6 +1683,13 @@ export default function ChatbotContainer({ open, onClose, mode = 'server', vdsIn
                                                                     </div>
                                                                 ))}
                                                             </>
+                                                        )}
+                                                        {open && currentConversationId && (
+                                                            <ChatToolApprovals
+                                                                key={currentConversationId}
+                                                                conversationId={currentConversationId}
+                                                                sending={isLoading}
+                                                            />
                                                         )}
                                                         <div ref={messagesEndRef} />
                                                     </div>

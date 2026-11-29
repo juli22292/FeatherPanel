@@ -25,11 +25,30 @@ use App\Services\Vm\VmInstanceUtil;
 /** Resolve backup state from the task's node, never from age alone. */
 final class VmBackupReconciler
 {
+    private const ARCHIVE_LOOKUP_ERRORS = [
+        'Task log does not identify a unique backup archive',
+        'Task archive could not be uniquely verified in backup storage',
+        'Missing task log',
+    ];
+
+    private static function isArchiveLookupFailure(array $task): bool
+    {
+        return ($task['status'] ?? '') === 'failed' && in_array($task['error'] ?? '', self::ARCHIVE_LOOKUP_ERRORS, true);
+    }
+
     public static function reconcileInstance(int $instanceId): void
     {
         $db = Database::getPdoConnection();
-        $query = $db->prepare("SELECT * FROM featherpanel_vm_tasks WHERE instance_id = :id AND task_type = 'backup' AND status IN ('pending', 'running') AND updated_at < :cutoff ORDER BY created_at LIMIT 3");
-        $query->execute(['id' => $instanceId, 'cutoff' => gmdate('Y-m-d H:i:s', time() - 30)]);
+        $query = $db->prepare("SELECT * FROM featherpanel_vm_tasks WHERE instance_id = :id AND task_type = 'backup'
+            AND (status IN ('pending', 'running') OR (status = 'failed' AND error IN (:log_ambiguous, :archive_missing, :log_missing)))
+            AND updated_at < :cutoff ORDER BY updated_at LIMIT 3");
+        $query->execute([
+            'id' => $instanceId,
+            'cutoff' => gmdate('Y-m-d H:i:s', time() - 30),
+            'log_ambiguous' => self::ARCHIVE_LOOKUP_ERRORS[0],
+            'archive_missing' => self::ARCHIVE_LOOKUP_ERRORS[1],
+            'log_missing' => self::ARCHIVE_LOOKUP_ERRORS[2],
+        ]);
         foreach ($query->fetchAll(\PDO::FETCH_ASSOC) as $task) {
             self::reconcile($task);
         }
@@ -37,7 +56,8 @@ final class VmBackupReconciler
 
     public static function reconcile(array $task): array
     {
-        if (($task['task_type'] ?? '') !== 'backup' || !in_array($task['status'] ?? '', ['pending', 'running'], true)) {
+        $repair = self::isArchiveLookupFailure($task);
+        if (($task['task_type'] ?? '') !== 'backup' || (!$repair && !in_array($task['status'] ?? '', ['pending', 'running'], true))) {
             return $task;
         }
         $upid = (string) ($task['upid'] ?? '');
@@ -47,8 +67,10 @@ final class VmBackupReconciler
             return $task;
         }
         // Avoid overlapping browser polls repeatedly querying the same node task.
-        $claim = Database::getPdoConnection()->prepare("UPDATE featherpanel_vm_tasks SET updated_at = :now WHERE task_id = :task AND status IN ('pending', 'running') AND updated_at <= :cutoff");
-        $claim->execute(['now' => gmdate('Y-m-d H:i:s'), 'task' => $task['task_id'], 'cutoff' => gmdate('Y-m-d H:i:s', time() - 30)]);
+        $claim = Database::getPdoConnection()->prepare('UPDATE featherpanel_vm_tasks SET updated_at = :now
+            WHERE task_id = :task AND status = :status AND updated_at <= :cutoff');
+        $claim->execute(['now' => gmdate('Y-m-d H:i:s'), 'task' => $task['task_id'], 'status' => $task['status'],
+            'cutoff' => gmdate('Y-m-d H:i:s', time() - 30)]);
         if ($claim->rowCount() !== 1) {
             return VmTask::getByTaskId($task['task_id']) ?? $task;
         }
@@ -56,6 +78,9 @@ final class VmBackupReconciler
             $client = VmInstanceUtil::buildProxmoxClientForNode($node);
             $status = $client->getTaskStatus($nodeName, $upid);
             if (empty($status['ok']) || ($status['status'] ?? '') !== 'stopped' || empty($status['exitstatus'])) {
+                return $task;
+            }
+            if ($repair && $status['exitstatus'] !== 'OK') {
                 return $task;
             }
             $archive = null;
@@ -157,13 +182,23 @@ final class VmBackupReconciler
         $filenames = [];
         foreach ($lines as $line) {
             $text = is_array($line) ? ($line['t'] ?? '') : $line;
-            if (is_string($text) && preg_match_all('/vzdump-(?:qemu|lxc)-' . $vmid . '-[^\s\x27\x22\/]+/', $text, $matches)) {
-                $filenames = array_merge($filenames, $matches[0]);
+            if (!is_string($text) || !preg_match('/\bcreating vzdump archive\s+[\x27\x22]([^\x27\x22\r\n]+)[\x27\x22]/i', $text, $match)) {
+                continue;
+            }
+            $name = basename($match[1]);
+            if (preg_match('/^vzdump-(?:qemu|lxc)-' . $vmid . '-[0-9_:-]+\.(?:tar|vma)(?:\.(?:gz|lzo|zst))?$/D', $name)) {
+                $filenames[$name] = true;
             }
         }
+        if (count($filenames) !== 1) {
+            return null;
+        }
+
         $matches = [];
         foreach ($archives as $archive) {
-            if ((int) ($archive['vmid'] ?? 0) === $vmid && !empty($archive['storage']) && in_array(basename((string) ($archive['volid'] ?? '')), $filenames, true)) {
+            $volume = (string) ($archive['volid'] ?? '');
+            if ((int) ($archive['vmid'] ?? 0) === $vmid && !empty($archive['storage'])
+                && str_starts_with($volume, $archive['storage'] . ':') && isset($filenames[basename($volume)])) {
                 $matches[] = $archive;
             }
         }
@@ -177,14 +212,22 @@ final class VmBackupReconciler
         $meta = json_decode($task['data'] ?? '{}', true) ?: [];
         $db->beginTransaction();
         try {
-            $update = $db->prepare("UPDATE featherpanel_vm_tasks SET status = :status, error = :error, updated_at = :now WHERE task_id = :task AND instance_id = :instance AND task_type = 'backup' AND status IN ('pending', 'running')");
-            $update->execute(['status' => $archive ? 'completed' : 'failed', 'error' => $archive ? null : $exitStatus, 'now' => gmdate('Y-m-d H:i:s'), 'task' => $task['task_id'], 'instance' => $task['instance_id']]);
+            $repair = $archive !== null && self::isArchiveLookupFailure($task);
+            $statusFilter = $repair ? "status = 'failed' AND error = :previous_error" : "status IN ('pending', 'running')";
+            $update = $db->prepare("UPDATE featherpanel_vm_tasks SET status = :status, error = :error, updated_at = :now
+                WHERE task_id = :task AND instance_id = :instance AND task_type = 'backup' AND ($statusFilter)");
+            $fields = ['status' => $archive ? 'completed' : 'failed', 'error' => $archive ? null : $exitStatus,
+                'now' => gmdate('Y-m-d H:i:s'), 'task' => $task['task_id'], 'instance' => $task['instance_id']];
+            if ($repair) {
+                $fields['previous_error'] = $task['error'];
+            }
+            $update->execute($fields);
             if ($update->rowCount() === 1) {
                 $backupId = (int) ($meta['backup_id'] ?? 0);
                 if ($archive) {
                     // Only repair the record associated with this task, never another backup.
-                    $q = $db->prepare("UPDATE featherpanel_vm_instance_backups SET status = 'completed', storage = :storage, volid = :volid, size_bytes = :size, ctime = :ctime, format = :format WHERE id = :id AND vm_instance_id = :instance");
-                    $q->execute(['storage' => $archive['storage'], 'volid' => $archive['volid'], 'size' => (int) ($archive['size'] ?? 0), 'ctime' => (int) ($archive['ctime'] ?? 0), 'format' => $archive['format'] ?? null, 'id' => $backupId, 'instance' => $task['instance_id']]);
+                    $q = $db->prepare("UPDATE featherpanel_vm_instance_backups SET status = 'completed', storage = :storage, volid = :volid, size_bytes = :size, ctime = :ctime, format = :format WHERE id = :id AND vm_instance_id = :instance AND vmid = :vmid AND (volid IN ('', 'pending') OR volid = :current_volid)");
+                    $q->execute(['storage' => $archive['storage'], 'volid' => $archive['volid'], 'size' => (int) ($archive['size'] ?? 0), 'ctime' => (int) ($archive['ctime'] ?? 0), 'format' => $archive['format'] ?? null, 'id' => $backupId, 'instance' => $task['instance_id'], 'vmid' => $task['vmid'], 'current_volid' => $archive['volid']]);
                     if ($backupId > 0 && $q->rowCount() !== 1) {
                         throw new \RuntimeException('Owned backup record missing or changed');
                     }

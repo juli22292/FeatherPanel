@@ -447,7 +447,7 @@ class VdsChatbotController
         $pageContext['conversation_memory'] = trim(($conversation['memory'] ?? '') . "\n\n" . $summary);
 
         $chatbotService = new VdsChatbotService();
-        $result = $chatbotService->processMessage($message, $history, $currentUser, $pageContext, $emit);
+        $result = $chatbotService->processMessage($message, $history, $currentUser, $pageContext, $emit, (int) $conversation['id']);
         $usage = $result['usage'] ?? TokenUsage::estimate($message, $result['response'] ?? '');
         $toolActivity = $result['tool_activity'] ?? [];
 

@@ -18,6 +18,7 @@
 namespace App\Services\Chatbot\Tools;
 
 use App\App;
+use App\Services\Chatbot\ChatbotRuntime;
 use App\Services\Chatbot\Tools\Vds\GetVdsStatusTool;
 use App\Services\Chatbot\Tools\Vds\GetVdsBackupsTool;
 use App\Services\Chatbot\Tools\Vds\GetVdsDetailsTool;
@@ -55,61 +56,7 @@ class ToolHandler
      */
     public function parseToolCalls(string $response): array
     {
-        $toolCalls = [];
-        // Find all TOOL_CALL: tool_name patterns
-        $pattern = '/TOOL_CALL:\s*(\w+)\s*(\{)/s';
-        $offset = 0;
-
-        while (preg_match($pattern, $response, $matches, PREG_OFFSET_CAPTURE, $offset)) {
-            $toolName = trim($matches[1][0]);
-            $bracePos = $matches[2][1];
-
-            // Find the matching closing brace
-            $depth = 0;
-            $jsonStart = $bracePos;
-            $jsonEnd = $jsonStart;
-
-            for ($i = $bracePos; $i < strlen($response); ++$i) {
-                $char = $response[$i];
-                if ($char === '{') {
-                    ++$depth;
-                } elseif ($char === '}') {
-                    --$depth;
-                    if ($depth === 0) {
-                        $jsonEnd = $i + 1;
-                        break;
-                    }
-                }
-            }
-
-            if ($depth === 0) {
-                $paramsJson = substr($response, $jsonStart, $jsonEnd - $jsonStart);
-
-                // Try to parse JSON parameters
-                $params = [];
-                if (!empty($paramsJson)) {
-                    $decoded = json_decode($paramsJson, true);
-                    if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
-                        $params = $decoded;
-                    } else {
-                        // Log JSON parsing error for debugging
-                        $this->app->getLogger()->warning("Failed to parse tool call JSON for {$toolName}: " . json_last_error_msg() . ' | JSON: ' . substr($paramsJson, 0, 200));
-                    }
-                }
-
-                $toolCalls[] = [
-                    'tool' => $toolName,
-                    'params' => $params,
-                ];
-
-                $offset = $jsonEnd;
-            } else {
-                // Unmatched braces, skip this match
-                $offset = $bracePos + 1;
-            }
-        }
-
-        return $toolCalls;
+        return ChatbotRuntime::parseToolCalls($response);
     }
 
     /**
@@ -161,9 +108,7 @@ class ToolHandler
      */
     public function removeToolCalls(string $response): string
     {
-        $pattern = '/TOOL_CALL:\s*\w+\s*\{[^}]*\}|TOOL_CALL:\s*[^\n]+/s';
-
-        return preg_replace($pattern, '', $response);
+        return ChatbotRuntime::removeToolCalls($response);
     }
 
     public function hasMalformedToolCall(string $response): bool

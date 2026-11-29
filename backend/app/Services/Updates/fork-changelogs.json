@@ -1,4 +1,14 @@
 {
+  "1.5.7.2": {
+    "version": "1.5.7.2",
+    "published_at": "2026-11-29",
+    "channel": "stable",
+    "notes": {
+      "en": "- Fix the reconciliation of LXC backups by matching the completed archive from the Proxmox job log. Existing false failures can be repaired when the job and archive are still available.\n- Render inline file names and commands cleanly in the AI chat.\n- Review and approve or reject sensitive AI tool actions, including file changes and server restarts, before the panel executes them.",
+      "de": "- LXC-Backups werden anhand des fertigen Archivs aus dem Proxmox-Aufgabenprotokoll abgeglichen. Fälschlich fehlgeschlagene Einträge lassen sich korrigieren, solange Aufgabe und Archiv vorliegen.\n- Der KI-Chat zeigt Dateinamen und Befehle sauber formatiert an.\n- Sensible KI-Aktionen wie Dateiänderungen und Serverneustarts lassen sich vor der Ausführung prüfen, freigeben oder ablehnen."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.5.7.2"
+  },
   "1.5.7.1": {
     "version": "1.5.7.1",
     "published_at": "2026-11-27",

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.5.7.2 (ServerPanel)
+
+- Fix the reconciliation of LXC backups by matching the completed archive from the Proxmox job log. Existing false failures can be repaired when the job and archive are still available.
+- Render inline file names and commands cleanly in the AI chat.
+- Review and approve or reject sensitive AI tool actions, including file changes and server restarts, before the panel executes them.
+
 ## v1.5.7.1 (ServerPanel)
 
 - Restore the large mail-template editor and full-width HTML preview. Plain text is available via a display switch.

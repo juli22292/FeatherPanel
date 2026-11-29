@@ -18845,6 +18845,22 @@
         }
     },
     "chatbot": {
+        "toolApproval": {
+            "title": "Proposed actions",
+            "pending": "Approval required",
+            "executing": "Submitting action",
+            "succeeded": "Approved and submitted",
+            "failed": "Action failed",
+            "rejected": "Rejected",
+            "expired": "Expired",
+            "unavailable": "This approval could not be loaded or submitted. Refresh the conversation.",
+            "writeFile": "Write file",
+            "power": "Change server power state",
+            "review": "Review",
+            "fileContent": "Proposed file content",
+            "approve": "Approve and run",
+            "reject": "Reject"
+        },
         "title": "Panel AI",
         "description": "Your intelligent assistant for server management",
         "welcome": "Hi {name}! 👋 I'm your AI assistant. How can I help you manage your servers today?",

@@ -88,6 +88,25 @@ final class BackupReconciliationTest extends TestCase
         self::assertSame(2048, $backup['size_bytes']);
     }
 
+    public function testLxcSyncDirectoriesDoNotPreventRepairingAnExistingFailedEntry(): void
+    {
+        $logs = [
+            ['t' => "INFO: starting first sync to /var/lib/vz/dump/vzdump-lxc-103-2026_11_29-16_06_00.tmp"],
+            ['t' => "INFO: creating vzdump archive '/var/lib/vz/dump/vzdump-lxc-103-2026_11_29-16_06_00.tar.zst'"],
+        ];
+        $archive = ['vmid' => 103, 'storage' => 'local', 'volid' => 'local:backup/vzdump-lxc-103-2026_11_29-16_06_00.tar.zst'];
+        self::assertSame($archive, VmBackupReconciler::matchArchive($logs, [$archive], 103));
+        self::assertNull(VmBackupReconciler::matchArchive([$logs[0]], [$archive], 103));
+        $db = $this->database();
+        $error = 'Task log does not identify a unique backup archive';
+        $db->prepare("UPDATE featherpanel_vm_tasks SET status = 'failed', error = ?")->execute([$error]);
+        $db->exec("UPDATE featherpanel_vm_instance_backups SET status = 'failed' WHERE id = 1");
+        $task = $this->task() + ['status' => 'failed', 'error' => $error];
+        VmBackupReconciler::applyResult($db, $task, $archive, 'OK');
+        self::assertSame('completed', $db->query('SELECT status FROM featherpanel_vm_tasks')->fetchColumn());
+        self::assertSame($archive['volid'], $db->query('SELECT volid FROM featherpanel_vm_instance_backups WHERE id = 1')->fetchColumn());
+    }
+
     public function testWebspaceIncompleteArchivesAreNotMarkedCompleted(): void
     {
         $archive = ['uuid' => '71281b01-8c95-4fac-9f58-6d68aac179d7', 'bytes' => 123];

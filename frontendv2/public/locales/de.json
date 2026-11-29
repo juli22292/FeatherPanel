@@ -1,4 +1,22 @@
 {
+    "chatbot": {
+        "toolApproval": {
+            "title": "Vorgeschlagene Aktionen",
+            "pending": "Freigabe erforderlich",
+            "executing": "Aktion wird ausgelöst",
+            "succeeded": "Freigegeben und ausgelöst",
+            "failed": "Aktion fehlgeschlagen",
+            "rejected": "Abgelehnt",
+            "expired": "Abgelaufen",
+            "unavailable": "Die Freigabe konnte nicht geladen oder gesendet werden. Aktualisiere die Unterhaltung.",
+            "writeFile": "Datei schreiben",
+            "power": "Serverzustand ändern",
+            "review": "Prüfen",
+            "fileContent": "Vorgeschlagener Dateiinhalt",
+            "approve": "Freigeben und ausführen",
+            "reject": "Ablehnen"
+        }
+    },
     "vds": {
         "guestAccess": {
             "denied": "Der VDS-Inhaber und Panel-Root können diese Linux-Konten verwalten.",

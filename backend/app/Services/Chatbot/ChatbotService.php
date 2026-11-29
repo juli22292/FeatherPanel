@@ -53,7 +53,7 @@ class ChatbotService
      *
      * @return array Response with 'response' and 'model' keys
      */
-    public function processMessage(string $message, array $history, array $user, array $pageContext = [], ?callable $emit = null): array
+    public function processMessage(string $message, array $history, array $user, array $pageContext = [], ?callable $emit = null, ?int $conversationId = null): array
     {
         // Check if chatbot is enabled
         $enabled = $this->config->getSetting(ConfigInterface::CHATBOT_ENABLED, 'true');
@@ -256,12 +256,12 @@ class ChatbotService
                     'params' => ChatbotRuntime::sanitizeValue($toolCall['params']),
                     'iteration' => $toolIterations + 1,
                 ]);
-                $toolResult = $toolHandler->executeTool(
-                    $toolCall['tool'],
-                    $toolCall['params'],
-                    $user,
-                    $pageContext
-                );
+
+                $toolResult = ToolApproval::dispatch($toolHandler, $toolCall, $user, $pageContext, $conversationId);
+                if (!empty($toolResult['approval_required'])) {
+                    $finalResponse = 'Review the proposed action before it runs.';
+                    break 2;
+                }
 
                 // Store tool execution for frontend (if it's an action tool)
                 if (is_array($toolResult['data']) && isset($toolResult['data']['action_type'])) {
