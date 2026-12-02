@@ -49,7 +49,7 @@ final class ChatToolApprovalTest extends TestCase
             $node = (int) $db->lastInsertId();
             $plate = (int) $db->query('SELECT id FROM featherpanel_webplates ORDER BY id LIMIT 1')->fetchColumn();
             self::assertGreaterThan(0, $plate);
-            $db->prepare("INSERT INTO featherpanel_webspaces (uuid, uuid_short, name, web_node_id, webplate_id, owner_id)
+            $db->prepare("INSERT INTO featherpanel_webspaces (uuid, uuidShort, name, web_node_id, webplate_id, owner_id)
                 VALUES (?, 'c8c0deab', 'Approval test WebSpace', ?, ?, ?)")
                 ->execute([$spaceUuid, $node, $plate, $user['id']]);
 
