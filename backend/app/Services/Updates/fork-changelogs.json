@@ -1,4 +1,14 @@
 {
+  "1.5.7.4": {
+    "version": "1.5.7.4",
+    "published_at": "2026-12-02",
+    "channel": "stable",
+    "notes": {
+      "en": "- Apply the official FeatherPanel v1.5.7 plugin patch.\n- Restore addons stopped by a false PHP syntax check. The recovery also supports valid helper scripts that call exit.",
+      "de": "- Übernimmt den offiziellen Plugin-Patch aus FeatherPanel v1.5.7.\n- Stellt Addons wieder her, die wegen einer fälschlich fehlgeschlagenen PHP-Syntaxprüfung gestoppt wurden. Gültige Hilfsskripte mit exit verhindern die Wiederherstellung nicht."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.5.7.4"
+  },
   "1.5.7.3": {
     "version": "1.5.7.3",
     "published_at": "2026-12-02",

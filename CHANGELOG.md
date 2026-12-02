@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.7.4 (ServerPanel)
+
+- Apply the official FeatherPanel v1.5.7 plugin recovery patch.
+- Check addon PHP syntax in-process. Restore addons stopped by a false syntax-check failure, including addons with helper scripts that use exit.
+
 ## v1.5.7.3 (ServerPanel)
 
 - Merge FeatherPanel v1.5.6 with Plugin Builder, reusable mail components, WebSpace AI, admin webhooks, and status, file editor, VDS, and scheduling fixes.
@@ -87,6 +92,12 @@
 ### Fixed
 
 - The host updater reads the installed version from the new backend bootstrap file and still supports older images.
+
+## v1.5.7 STABLE
+
+### Fixed
+- Addons that were stopped after a "PHP syntax check failed" message are checked again and switched back on automatically. Syntax checks now run inside PHP instead of starting a separate process, so installed addons load reliably on busy panels and in Docker. by @nayskutzu
+- Restoring addons stopped by that check ignores helper scripts that call `exit`. by @nayskutzu
 
 ## v1.5.6 STABLE
 
