@@ -503,6 +503,10 @@ interface ConfigInterface
     public const STATUS_PAGE_SHOW_RAW_VALUES = 'status_page_show_raw_values';
     public const STATUS_PAGE_SHOW_PLAYER_COUNT = 'status_page_show_player_count';
     public const STATUS_PAGE_SERVERS_VISIBLE_BY_DEFAULT = 'status_page_servers_visible_by_default';
+    public const STATUS_PAGE_SHOW_WEB_NODES = 'status_page_show_web_nodes';
+    public const STATUS_PAGE_SHOW_VDS_NODES = 'status_page_show_vds_nodes';
+    public const STATUS_PAGE_SHOW_INCIDENTS = 'status_page_show_incidents';
+    public const STATUS_PAGE_SHOW_MAP = 'status_page_show_map';
 
     /**
      * Knowledgebase Settings.
@@ -614,4 +618,7 @@ interface ConfigInterface
     public const CACHE_DRIVER = 'cache_driver'; // file, redis
 
     public const APP_DEMO_YES = 'app_demo_yes';
+
+    /** Admin webhooks: allow targets on private, loopback or reserved addresses ('true'/'false'). */
+    public const WEBHOOKS_ALLOW_PRIVATE_TARGETS = 'webhooks_allow_private_targets';
 }

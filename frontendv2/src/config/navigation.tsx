@@ -75,6 +75,7 @@ import {
     LifeBuoy,
     Camera,
     Radar,
+    Webhook,
 } from 'lucide-react';
 import { isEnabled, isEnabledUnlessExplicitlyFalse } from '@/lib/utils';
 import { supportsDaemonFeature, type DaemonFeature } from '@/lib/daemonCapabilities';
@@ -645,6 +646,17 @@ const buildAdminNavigationItems = (
             group: 'system',
         },
         {
+            id: 'admin-webhooks',
+            name: t('navigation.items.webhooks'),
+            title: t('navigation.items.webhooks'),
+            url: '/admin/webhooks',
+            icon: Webhook,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_WEBHOOKS_VIEW,
+            group: 'system',
+        },
+        {
             id: 'admin-audit-log',
             name: t('navigation.items.auditLog'),
             title: t('navigation.items.auditLog'),
@@ -758,6 +770,17 @@ const buildAdminNavigationItems = (
 
         ...(isDeveloperModeEnabled === true
             ? [
+                  {
+                      id: 'admin-builder-studio',
+                      name: t('navigation.items.builderStudio'),
+                      title: t('navigation.items.builderStudio'),
+                      url: '/admin/builder',
+                      icon: LayoutTemplate,
+                      isActive: false,
+                      category: 'admin' as const,
+                      permission: Permissions.ADMIN_ROOT,
+                      group: 'developer',
+                  },
                   {
                       id: 'admin-dev-plugins',
                       name: t('navigation.items.devPlugins'),

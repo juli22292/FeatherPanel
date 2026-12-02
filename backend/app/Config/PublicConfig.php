@@ -167,7 +167,7 @@ class PublicConfig extends ConfigFactory
 
             // Servers related settings
             ConfigInterface::SERVER_ALLOW_EGG_CHANGE => 'false',
-            ConfigInterface::SERVER_ALLOW_STARTUP_CHANGE => 'true',
+            ConfigInterface::SERVER_ALLOW_STARTUP_CHANGE => 'false',
             ConfigInterface::SERVER_ALLOW_CUSTOM_DOCKER_IMAGE => 'false',
             ConfigInterface::SERVER_ALLOW_SUBUSERS => 'true',
             ConfigInterface::SERVER_ALLOW_SCHEDULES => 'true',
@@ -226,6 +226,10 @@ class PublicConfig extends ConfigFactory
             ConfigInterface::STATUS_PAGE_ALLOW_IFRAME => 'false',
             ConfigInterface::STATUS_PAGE_SHOW_RAW_VALUES => 'false',
             ConfigInterface::STATUS_PAGE_SHOW_PLAYER_COUNT => 'false',
+            ConfigInterface::STATUS_PAGE_SHOW_WEB_NODES => 'true',
+            ConfigInterface::STATUS_PAGE_SHOW_VDS_NODES => 'true',
+            ConfigInterface::STATUS_PAGE_SHOW_INCIDENTS => 'true',
+            ConfigInterface::STATUS_PAGE_SHOW_MAP => 'true',
 
             // Knowledgebase settings
             ConfigInterface::KNOWLEDGEBASE_ENABLED => 'true',

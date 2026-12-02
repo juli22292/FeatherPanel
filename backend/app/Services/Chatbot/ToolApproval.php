@@ -6,10 +6,14 @@ use App\App;
 use App\Chat\Server;
 use App\Chat\Database;
 use App\Chat\VmInstance;
+use App\Chat\WebSpace;
 use App\Helpers\VmGateway;
+use App\Helpers\ModuleGate;
 use App\Helpers\ServerGateway;
 use App\Services\Chatbot\Tools\ToolHandler;
 use App\Services\Chatbot\Tools\VdsToolHandler;
+use App\Services\Chatbot\Tools\WebSpaceToolHandler;
+use App\Services\Chatbot\Tools\WebSpace\WebSpaceToolAccess;
 
 /** An AI turn may propose a write. Only a separate authenticated decision can execute it. */
 final class ToolApproval
@@ -24,17 +28,23 @@ final class ToolApproval
         'get_vds_networking', 'get_vds_subusers', 'search_knowledgebase',
         'get_knowledgebase_article', 'list_knowledgebase_categories',
     ];
+    private const WEBSPACE_READS = [
+        'get_webspace_details', 'get_webspace_status', 'list_dns_zones', 'list_dns_records',
+        'get_waf_overview', 'get_waf_settings', 'list_schedules', 'list_backups',
+        'list_files', 'get_file_content', 'get_app_deploy_config',
+    ];
     private const VDS_WRITES = ['vds_power_action', 'create_vds_backup', 'delete_vds_backup', 'restore_vds_backup'];
 
     public static function dispatch(
-        ToolHandler|VdsToolHandler $handler,
+        ToolHandler|VdsToolHandler|WebSpaceToolHandler $handler,
         array $call,
         array $user,
         array $pageContext,
         ?int $conversation,
     ): array {
         $tool = $call['tool'];
-        if (in_array($tool, self::READ_ONLY, true)) {
+        $webSpace = $handler instanceof WebSpaceToolHandler;
+        if (in_array($tool, $webSpace ? self::WEBSPACE_READS : self::READ_ONLY, true)) {
             return $handler->executeTool($tool, $call['params'], $user, $pageContext);
         }
         if (!$conversation || !isset($handler->getAvailableTools()[$tool])) {
@@ -42,7 +52,7 @@ final class ToolApproval
         }
 
         try {
-            self::propose($conversation, $user, $tool, $call['params'], $pageContext);
+            self::propose($conversation, $user, $tool, $call['params'], $pageContext, $webSpace);
         } catch (\InvalidArgumentException $e) {
             return ['success' => false, 'data' => null, 'error' => $e->getMessage()];
         }
@@ -50,11 +60,21 @@ final class ToolApproval
         return ['success' => false, 'data' => null, 'error' => null, 'approval_required' => true];
     }
 
-    private static function propose(int $conversation, array $user, string $tool, array $params, array $pageContext): void
+    private static function propose(int $conversation, array $user, string $tool, array $params, array $pageContext, bool $webSpace): void
     {
         // A proposal pins a resource ID. Executing it never searches for a similar name
         // or falls back to the page that happens to be open at decision time.
-        if (in_array($tool, self::VDS_WRITES, true)) {
+        if ($webSpace) {
+            $access = WebSpaceToolAccess::resolve($params, $user, $pageContext);
+            if (!$access['ok']) {
+                throw new \InvalidArgumentException($access['error']);
+            }
+            $params['uuid'] = $access['uuid'];
+            unset($params['uuid_short']);
+            $space = $access['space'];
+            $target = ($space['domain'] ?? $space['name'] ?? 'WebSpace') . ' (' . $access['uuid'] . ')';
+            $identity = ['webspace_id' => (int) $space['id'], 'node_id' => (int) $space['web_node_id']];
+        } elseif (in_array($tool, self::VDS_WRITES, true)) {
             $id = filter_var($params['instance_id'] ?? $pageContext['vdsInstance']['id'] ?? null, FILTER_VALIDATE_INT);
             $vm = $id > 0 ? VmInstance::getById($id) : null;
             if (!$vm || !VmGateway::canUserAccessVmInstance($user['uuid'], $id)) {
@@ -85,7 +105,7 @@ final class ToolApproval
             $identity = null;
         }
 
-        $payload = json_encode(['params' => $params, 'identity' => $identity], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        $payload = json_encode(['params' => $params, 'identity' => $identity, 'webspace' => $webSpace], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
         if (strlen($payload) > 1024 * 1024) {
             throw new \InvalidArgumentException('This action is too large for an approval. Split it into smaller changes.');
         }
@@ -150,7 +170,16 @@ final class ToolApproval
         try {
             $payload = self::payload($row);
             $params = $payload['params'];
-            if (in_array($row['tool'], self::VDS_WRITES, true)) {
+            if ($payload['webspace'] ?? false) {
+                if (!ModuleGate::isEnabled(ModuleGate::WEB)) {
+                    return $status;
+                }
+                $space = WebSpace::getByUuid($params['uuid']);
+                if (!$space || $payload['identity'] !== ['webspace_id' => (int) $space['id'], 'node_id' => (int) $space['web_node_id']]) {
+                    return $status;
+                }
+                $handler = new WebSpaceToolHandler();
+            } elseif (in_array($row['tool'], self::VDS_WRITES, true)) {
                 $vm = VmInstance::getById((int) $params['instance_id']);
                 if (!$vm || $payload['identity'] !== ['vmid' => (int) $vm['vmid'], 'node_id' => (int) $vm['vm_node_id']]) {
                     return $status;

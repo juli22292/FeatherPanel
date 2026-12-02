@@ -47,8 +47,10 @@ use App\Helpers\DaemonCapabilities;
 use App\CloudFlare\CloudFlareRealIP;
 use App\Mail\templates\ServerDeleted;
 use App\Plugins\Events\Events\ServerEvent;
+use App\Services\Webhooks\WebhookPayloads;
 use App\Services\Backup\BackupFifoEviction;
 use App\Services\Wings\Services\JwtService;
+use App\Services\Webhooks\WebhookDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use App\Plugins\Events\Events\ServerUserEvent;
 use Symfony\Component\HttpFoundation\Response;
@@ -1311,18 +1313,21 @@ class ServerUserController
             $updateData['description'] = $description;
         }
 
-        // Check if startup command has actually changed (only block if it changed AND changes are disabled)
-        // Skip this check if spell is changing - allow startup/image changes during spell change
-        if (isset($data['startup']) && !$isSpellChanging) {
-            $newStartup = (string) $data['startup'];
-            $currentStartup = (string) ($server['startup'] ?? '');
+        // A changed startup command is only accepted when custom startup commands are allowed; otherwise
+        // the only change allowed is back to the spell's own startup command (the new spell's on a spell change).
+        if (isset($data['startup'])) {
+            $newStartup = trim((string) $data['startup']);
+            $currentStartup = trim((string) ($server['startup'] ?? ''));
 
-            // Only check permission if startup actually changed
-            if (trim($newStartup) !== trim($currentStartup)) {
+            if ($newStartup !== $currentStartup || $isSpellChanging) {
                 $app = App::getInstance(true);
-                $allowStartupChange = $app->getConfig()->getSetting(ConfigInterface::SERVER_ALLOW_STARTUP_CHANGE, 'true');
-                if ($allowStartupChange !== 'true' && $allowStartupChange !== true && $allowStartupChange !== '1' && $allowStartupChange !== 1) {
-                    return ApiResponse::error('Startup changes are currently disabled by the administrator', 'STARTUP_CHANGE_DISABLED', 403);
+                $allowStartupChange = $app->getConfig()->getSetting(ConfigInterface::SERVER_ALLOW_STARTUP_CHANGE, 'false');
+                if (!self::isStartupChangeAllowed($allowStartupChange)) {
+                    $spellForStartup = Spell::getSpellById($isSpellChanging ? (int) $data['spell_id'] : (int) $server['spell_id']);
+                    $spellStartup = trim((string) ($spellForStartup['startup'] ?? ''));
+                    if ($spellStartup === '' || $newStartup !== $spellStartup) {
+                        return ApiResponse::error('Startup changes are currently disabled by the administrator', 'STARTUP_CHANGE_DISABLED', 403);
+                    }
                 }
             }
         }
@@ -1680,6 +1685,10 @@ class ServerUserController
                         ]
                     );
                 }
+                WebhookDispatcher::dispatch('server.reinstalled', static fn (): array => [
+                    'server' => WebhookPayloads::server(Server::getServerById((int) $server['id']) ?? $server),
+                    'actor' => WebhookPayloads::actor($user),
+                ]);
             }
         } catch (\Exception $e) {
             App::getInstance(true)->getLogger()->error('Failed to send power action to Wings: ' . $e->getMessage());
@@ -1986,6 +1995,11 @@ class ServerUserController
                 ]
             );
         }
+
+        WebhookDispatcher::dispatch('server.reinstalled', static fn (): array => [
+            'server' => WebhookPayloads::server(Server::getServerById((int) $server['id']) ?? $server),
+            'actor' => WebhookPayloads::actor($user),
+        ]);
 
         // Log activity
         $this->logActivity($server, $node, 'server_reinstalled', [
@@ -2571,6 +2585,12 @@ class ServerUserController
             return ApiResponse::error('Failed to delete server', 'FAILED_TO_DELETE_SERVER', 500);
         }
 
+        WebhookDispatcher::dispatch('server.deleted', static fn (): array => [
+            'server' => WebhookPayloads::server($server),
+            'hard_delete' => false,
+            'actor' => WebhookPayloads::actor($user),
+        ]);
+
         // Delete from Wings daemon (after database deletion)
         if ($nodeInfo) {
             $timeout = (int) 30;
@@ -2590,6 +2610,15 @@ class ServerUserController
         }
 
         return ApiResponse::success([], 'Server deleted successfully', 200);
+    }
+
+    /**
+     * Whether the server_allow_startup_change setting allows custom startup commands.
+     * Unset means not allowed: users can still go back to the spell's startup command.
+     */
+    public static function isStartupChangeAllowed(mixed $value): bool
+    {
+        return $value === 'true' || $value === true || $value === '1' || $value === 1;
     }
 
     /**
@@ -2895,7 +2924,7 @@ class ServerUserController
                     $pdo = new \PDO($dsn, $databaseHost['database_username'], $databaseHost['database_password'], $options);
 
                     // Revoke privileges from the user
-                    $pdo->exec("REVOKE ALL PRIVILEGES ON {$safeDbName}.* FROM {$safeUser}@'%'");
+                    \App\Helpers\RemoteDatabaseProvisioner::revokeMySQLDatabaseGrants($pdo, $databaseName, $safeUser, "'%'");
 
                     // Drop the user
                     $pdo->exec("DROP USER IF EXISTS {$safeUser}@'%'");

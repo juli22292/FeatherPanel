@@ -18,7 +18,7 @@
 namespace App\Services\Chatbot\Tools;
 
 use App\Chat\Server;
-use App\Helpers\ServerGateway;
+use App\SubuserPermissions;
 use App\Controllers\User\Server\SubdomainController;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -73,7 +73,7 @@ class CreateSubdomainTool implements ToolInterface
         }
 
         // Verify user has access
-        if (!ServerGateway::canUserAccessServer($user['uuid'], $server['uuid'])) {
+        if (!ToolServerAccess::allowed($user, $server, SubuserPermissions::SUBDOMAIN_MANAGE)) {
             return [
                 'success' => false,
                 'error' => 'Access denied to server',

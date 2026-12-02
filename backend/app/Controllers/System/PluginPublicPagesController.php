@@ -70,7 +70,7 @@ class PluginPublicPagesController
         $pluginDir = __DIR__ . '/../../../storage/addons';
 
         if (is_dir($pluginDir)) {
-            $plugins = array_diff(scandir($pluginDir), ['.', '..']);
+            $plugins = \App\Plugins\PluginFrontendScanner::listPluginIdentifiers();
 
             foreach ($plugins as $plugin) {
                 if (!is_string($plugin) || $plugin === '' || !is_dir($pluginDir . '/' . $plugin)) {
@@ -217,6 +217,9 @@ class PluginPublicPagesController
             'fallbackPath' => $fallbackPath,
             'nav' => $nav,
             'enabled' => true,
+            'render' => ($item['render'] ?? '') === 'native' ? 'native' : 'iframe',
+            'blocks' => isset($item['blocks']) && is_array($item['blocks']) ? $item['blocks'] : null,
+            'routes' => isset($item['routes']) && is_array($item['routes']) ? $item['routes'] : null,
         ];
     }
 

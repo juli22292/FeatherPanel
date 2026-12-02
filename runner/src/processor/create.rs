@@ -565,13 +565,18 @@ async fn create_vm_instance_record(
     let backup_limit = meta["backup_limit"].as_i64().unwrap_or(5);
     let on_boot = meta["on_boot"].as_bool().unwrap_or(false);
     let notes = meta["notes"].as_str();
+    // Set by billing systems so they can find the VM they ordered.
+    let external_id = meta["external_id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     let mut transaction = pool.begin().await?;
     
     let result = sqlx::query(
         "INSERT INTO featherpanel_vm_instances 
         (vmid, vm_node_id, user_uuid, pve_node, plan_id, template_id, vm_type, hostname, status, 
-         ip_address, gateway, vm_ip_id, notes, backup_limit, memory, cpus, cores, disk_gb, on_boot)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'stopped', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+         ip_address, gateway, vm_ip_id, notes, backup_limit, memory, cpus, cores, disk_gb, on_boot, external_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'stopped', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     .bind(vmid)
     .bind(vm_node_id)
@@ -591,6 +596,7 @@ async fn create_vm_instance_record(
     .bind(cores)
     .bind(disk_gb)
     .bind(if on_boot { 1 } else { 0 })
+    .bind(external_id)
     .execute(&mut *transaction)
     .await?;
     
@@ -1333,8 +1339,30 @@ pub(super) async fn send_vm_email(pool: &MySqlPool, instance_id: i64, meta: &Val
     let password = resolve_vm_access_password(pool, &instance, meta).await.unwrap_or_default();
     placeholders.insert("vm_password".to_string(), password.to_string());
     
+
+    let now = chrono::Utc::now();
+    placeholders.insert("year".to_owned(), now.format("%Y").to_string());
+    placeholders.insert("current_date".to_owned(), now.format("%Y-%m-%d").to_string());
+    placeholders.insert("current_time".to_owned(), now.format("%H:%M").to_string());
+    let mut logo = get_config_value(pool, "app_logo_white").await?;
+    if logo.is_empty() {
+        logo = get_config_value(pool, "app_logo_dark").await?;
+    }
+    let logo_html = if logo.starts_with("https://") || logo.starts_with("http://") {
+        format!(
+            "<img src=\"{}\" alt=\"{}\" width=\"140\" style=\"max-height:40px;max-width:180px;height:auto;display:block;margin:0 auto 12px auto;border:0;\">",
+            escape_mail_html(&logo),
+            escape_mail_html(&placeholders["app_name"]),
+        )
+    } else {
+        String::new()
+    };
+    placeholders.insert("app_logo".to_owned(), logo);
+    placeholders.insert("app_logo_html".to_owned(), logo_html);
+
     let subject = render_vm_mail_field(&template.try_get::<String, _>("subject")?, &placeholders, false);
-    let body = render_vm_mail_field(&template.try_get::<String, _>("body")?, &placeholders, true);
+    let source = expand_mail_components(pool, template.try_get("body")?).await?;
+    let body = render_vm_mail_field(&source, &placeholders, true);
     let user_email: String = user.try_get("email")?;
 
     let mut tx = pool.begin().await?;
@@ -1366,21 +1394,86 @@ pub(super) async fn send_vm_email(pool: &MySqlPool, instance_id: i64, meta: &Val
     Ok(())
 }
 
+async fn expand_mail_components(pool: &MySqlPool, mut body: String) -> Result<String> {
+    use std::collections::HashMap;
+    static COMPONENT: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r"(?i)\{\{\s*component\s*:\s*([a-z][a-z0-9_]{0,63})\s*\}\}|\{\s*component\s*:\s*([a-z][a-z0-9_]{0,63})\s*\}")
+            .expect("valid mail component regex")
+    });
+    let mut fragments = HashMap::new();
+    for _ in 0..8 {
+        if !COMPONENT.is_match(&body) {
+            return Ok(body);
+        }
+        let mut expanded = String::new();
+        let mut offset = 0;
+        for captures in COMPONENT.captures_iter(&body) {
+            let token = captures.get(0).expect("component token");
+            let slug = captures.get(1).or_else(|| captures.get(2)).expect("component slug").as_str().to_ascii_lowercase();
+            if !fragments.contains_key(&slug) {
+                anyhow::ensure!(fragments.len() < 128, "Too many email components");
+                let fragment = sqlx::query_scalar::<_, String>(
+                    "SELECT body FROM featherpanel_mail_components WHERE slug = ?",
+                )
+                .bind(&slug)
+                .fetch_optional(pool)
+                .await?
+                .unwrap_or_default();
+                fragments.insert(slug.clone(), fragment);
+            }
+            expanded.push_str(&body[offset..token.start()]);
+            expanded.push_str(&fragments[&slug]);
+            anyhow::ensure!(expanded.len() <= 65535, "Expanded email template is too large");
+            offset = token.end();
+        }
+        expanded.push_str(&body[offset..]);
+        anyhow::ensure!(expanded.len() <= 65535, "Expanded email template is too large");
+        body = expanded;
+    }
+    Ok(COMPONENT.replace_all(&body, "").into_owned())
+}
+
+fn escape_mail_html(value: &str) -> String {
+    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+        .replace('"', "&quot;").replace('\'', "&#39;")
+}
+
 fn render_vm_mail_field(template: &str, values: &std::collections::HashMap<String, String>, html: bool) -> String {
     static TOKEN: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r"\{([a-zA-Z][a-zA-Z0-9_]*)\}").expect("valid mail placeholder regex")
+        regex::Regex::new(r"\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}|\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}")
+            .expect("valid mail placeholder regex")
     });
     TOKEN.replace_all(template, |captures: &regex::Captures<'_>| {
-        let Some(value) = values.get(&captures[1]) else {
+        let key = captures.get(1).or_else(|| captures.get(2)).expect("placeholder key").as_str().to_ascii_lowercase();
+        let Some(value) = values.get(&key) else {
             return captures[0].to_owned();
         };
-        if html {
-            value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-                .replace('"', "&quot;").replace('\'', "&#39;")
-        } else {
+        if !html {
             value.replace(['\r', '\n'], " ")
+        } else if key == "app_logo_html" {
+            value.to_owned()
+        } else {
+            escape_mail_html(value)
         }
     }).into_owned()
+}
+
+#[cfg(test)]
+mod vm_mail_render_tests {
+    use super::render_vm_mail_field;
+    use std::collections::HashMap;
+
+    #[test]
+    fn rendered_components_accept_fork_and_upstream_placeholder_forms() {
+        let values = HashMap::from([
+            ("app_logo_html".to_owned(), "<img alt=\"Panel\">".to_owned()),
+            ("vm_hostname".to_owned(), "<customer>".to_owned()),
+        ]);
+        assert_eq!(
+            render_vm_mail_field("{{ APP_LOGO_HTML }} { vm_hostname }", &values, true),
+            "<img alt=\"Panel\"> &lt;customer&gt;",
+        );
+    }
 }
 
 async fn get_config_value(pool: &MySqlPool, key: &str) -> Result<String> {

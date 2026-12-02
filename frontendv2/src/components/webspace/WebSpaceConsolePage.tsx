@@ -88,7 +88,9 @@ export default function WebSpaceConsolePage() {
     const [cpuData, setCpuData] = useState<Array<{ timestamp: number; value: number }>>([]);
     const [memoryData, setMemoryData] = useState<Array<{ timestamp: number; value: number }>>([]);
     const [diskData, setDiskData] = useState<Array<{ timestamp: number; value: number }>>([]);
-    const [networkData, setNetworkData] = useState<Array<{ timestamp: number; value: number }>>([]);
+    const [networkData, setNetworkData] = useState<Array<{ timestamp: number; value: number; rx: number; tx: number }>>(
+        [],
+    );
     const [networkRxTotal, setNetworkRxTotal] = useState(0);
     const [networkTxTotal, setNetworkTxTotal] = useState(0);
     const [currentNetworkRx, setCurrentNetworkRx] = useState(0);
@@ -218,8 +220,21 @@ export default function WebSpaceConsolePage() {
                     setCurrentNetworkRx(smoothNetworkRef.current.rx);
                     setCurrentNetworkTx(smoothNetworkRef.current.tx);
 
-                    const totalRate = smoothNetworkRef.current.rx + smoothNetworkRef.current.tx;
-                    setNetworkData((prev) => [...prev, { timestamp, value: totalRate }].slice(-maxDataPoints));
+                    // Snapshot once so value, rx and tx of a point always match, even if another
+                    // stats tick updates the ref before React runs the updater.
+                    const { rx, tx } = smoothNetworkRef.current;
+                    const totalRate = rx + tx;
+                    setNetworkData((prev) =>
+                        [
+                            ...prev,
+                            {
+                                timestamp,
+                                value: totalRate,
+                                rx,
+                                tx,
+                            },
+                        ].slice(-maxDataPoints),
+                    );
                 }
             }
 
@@ -242,7 +257,7 @@ export default function WebSpaceConsolePage() {
                 setCpuData([{ timestamp, value: 0 }]);
                 setMemoryData([{ timestamp, value: 0 }]);
                 setDiskData([{ timestamp, value: 0 }]);
-                setNetworkData([{ timestamp, value: 0 }]);
+                setNetworkData([{ timestamp, value: 0, rx: 0, tx: 0 }]);
             }, 0);
             return () => clearTimeout(timer);
         }

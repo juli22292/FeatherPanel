@@ -40,6 +40,7 @@ use OpenApi\Attributes as OA;
 use App\Chat\DatabaseInstance;
 use App\Config\ConfigInterface;
 use App\Helpers\WingsUrlHelper;
+use App\Mail\MailTemplateSupport;
 use App\Services\Quota\DiskQuota;
 use App\Chat\ServerCustomVariable;
 use App\Helpers\DaemonCapabilities;
@@ -50,11 +51,13 @@ use App\Mail\templates\ServerDeleted;
 use App\Mail\templates\ServerUnbanned;
 use App\Helpers\ModerationReasonHelper;
 use App\Plugins\Events\Events\ServerEvent;
+use App\Services\Webhooks\WebhookPayloads;
 use App\Services\Backup\BackupFifoEviction;
+use App\Services\Server\WingsSuspensionSync;
+use App\Services\Webhooks\WebhookDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use App\Services\Notifications\WarningService;
 use Symfony\Component\HttpFoundation\Response;
-use App\Services\Server\WingsSuspensionSync;
 use App\Services\Subdomain\SubdomainCleanupService;
 
 #[OA\Schema(
@@ -1119,6 +1122,29 @@ class ServersController
             }
         }
         $data['external_id'] = $data['external_id'] ?? null;
+        if (is_int($data['external_id'])) {
+            $data['external_id'] = (string) $data['external_id'];
+        }
+        if ($data['external_id'] !== null && !is_string($data['external_id'])) {
+            return ApiResponse::error('external_id must be a string or null', 'INVALID_DATA_TYPE', 400);
+        }
+        if (is_string($data['external_id'])) {
+            $data['external_id'] = trim($data['external_id']);
+            if ($data['external_id'] === '') {
+                $data['external_id'] = null;
+            } elseif (strlen($data['external_id']) > 191) {
+                return ApiResponse::error('External id must be less than 191 characters long', 'INVALID_DATA_LENGTH', 400);
+            } else {
+                // Billing systems retry orders; answer with the server that already has this ID
+                // instead of a database error.
+                $existingServer = Server::getServerByExternalId($data['external_id']);
+                if ($existingServer) {
+                    return ApiResponse::error('A server with this external_id already exists', 'EXTERNAL_ID_IN_USE', 409, [
+                        'server_id' => (int) $existingServer['id'],
+                    ]);
+                }
+            }
+        }
         $data['threads'] = $data['threads'] ?? null;
 
         // Validate spell variables before anything is written, so an invalid request never
@@ -1264,34 +1290,52 @@ class ServersController
             return ApiResponse::error('Failed to create server in Wings: ' . $e->getMessage(), 'FAILED_TO_CREATE_SERVER_IN_WINGS', 500);
         }
 
-        // Log activity
-        Activity::createActivity([
-            'user_uuid' => $request->attributes->get('user')['uuid'],
-            'name' => 'create_server',
-            'context' => 'Created a new server ' . $data['name'],
-            'ip_address' => CloudFlareRealIP::getRealIP(),
-        ]);
+        // The server exists in the panel and on Wings from here on. Logging, plugin events and the
+        // email are best effort: a failure there must not turn a created server into an error
+        // (billing systems would retry and the panel would already have the server).
+        $logger = App::getInstance(true)->getLogger();
+        try {
+            Activity::createActivity([
+                'user_uuid' => $request->attributes->get('user')['uuid'] ?? null,
+                'name' => 'create_server',
+                'context' => 'Created a new server ' . $data['name'],
+                'ip_address' => CloudFlareRealIP::getRealIP(),
+            ]);
+        } catch (\Throwable $e) {
+            $logger->error('Server ' . $serverId . ' created, but the activity could not be recorded: ' . $e->getMessage());
+        }
 
-        // Emit event
         global $eventManager;
         if (isset($eventManager) && $eventManager !== null) {
-            $eventManager->emit(
-                ServerEvent::onServerCreated(),
-                [
-                    'server_id' => $serverId,
-                    'server_data' => $data,
-                    'created_by' => $request->attributes->get('user'),
-                ]
-            );
+            try {
+                $eventManager->emit(
+                    ServerEvent::onServerCreated(),
+                    [
+                        'server_id' => $serverId,
+                        'server_data' => $data,
+                        'created_by' => $request->attributes->get('user'),
+                    ]
+                );
+            } catch (\Throwable $e) {
+                $logger->error('Server ' . $serverId . ' created, but a server-created event listener failed: ' . $e->getMessage());
+            }
         }
+
+        WebhookDispatcher::dispatch('server.created', static fn (): array => [
+            'server' => WebhookPayloads::server(Server::getServerById((int) $serverId)),
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
 
         try {
             $allocation = Allocation::getAllocationById($data['allocation_id']);
+            $appUrl = $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems');
+            $createdServer = Server::getServerById((int) $serverId);
+            $uuidShort = is_array($createdServer) ? (string) ($createdServer['uuidShort'] ?? '') : '';
             ServerCreated::send([
                 'email' => $user['email'],
                 'subject' => 'New server created on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
                 'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
+                'app_url' => $appUrl,
                 'first_name' => $user['first_name'],
                 'last_name' => $user['last_name'],
                 'username' => $user['username'],
@@ -1299,13 +1343,12 @@ class ServersController
                 'uuid' => $user['uuid'],
                 'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
                 'server_name' => $data['name'],
-                'server_ip' => $allocation['ip'] . ':' . $allocation['port'],
-                'panel_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems') . '/dashboard',
+                'server_ip' => is_array($allocation) ? $allocation['ip'] . ':' . $allocation['port'] : '',
+                'panel_url' => MailTemplateSupport::joinUrl($appUrl, 'dashboard'),
+                'server_url' => MailTemplateSupport::serverUrl($appUrl, $uuidShort),
             ]);
-        } catch (\Exception $e) {
-            App::getInstance(true)->getLogger()->error('Failed to send server created email: ' . $e->getMessage());
-
-            return ApiResponse::error('Failed to send server created email: ' . $e->getMessage(), 'FAILED_TO_SEND_SERVER_CREATED_EMAIL', 500);
+        } catch (\Throwable $e) {
+            $logger->error('Server ' . $serverId . ' created, but the server created email could not be sent: ' . $e->getMessage());
         }
 
         return ApiResponse::success(['server_id' => $serverId], 'Server created successfully', 201);
@@ -1559,6 +1602,17 @@ class ServersController
                 if ($len > $max) {
                     return ApiResponse::error(ucfirst(str_replace('_', ' ', $field)) . " must be less than $max characters long", 'INVALID_DATA_LENGTH', 400);
                 }
+            }
+        }
+
+        if (isset($data['external_id']) && is_string($data['external_id']) && trim($data['external_id']) !== '') {
+            // Store exactly what was checked, so later lookups find it.
+            $data['external_id'] = trim($data['external_id']);
+            $externalHolder = Server::getServerByExternalId($data['external_id']);
+            if ($externalHolder && (int) $externalHolder['id'] !== $id) {
+                return ApiResponse::error('Another server already uses this external_id', 'EXTERNAL_ID_IN_USE', 409, [
+                    'server_id' => (int) $externalHolder['id'],
+                ]);
             }
         }
 
@@ -2015,6 +2069,10 @@ class ServersController
                                 ]
                             );
                         }
+                        WebhookDispatcher::dispatch('server.reinstalled', static fn (): array => [
+                            'server' => WebhookPayloads::server(Server::getServerById((int) $id)),
+                            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+                        ]);
                     } else {
                         $response = $wings->getServer()->syncServer($server['uuid']);
                     }
@@ -2051,6 +2109,12 @@ class ServersController
                 ]
             );
         }
+
+        WebhookDispatcher::dispatch('server.updated', static fn (): array => [
+            'server' => WebhookPayloads::server($updatedServer),
+            'changed' => WebhookPayloads::changedKeys($data),
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
 
         return ApiResponse::success([
             'server' => [
@@ -2198,6 +2262,12 @@ class ServersController
             );
         }
 
+        WebhookDispatcher::dispatch('server.deleted', static fn (): array => [
+            'server' => WebhookPayloads::server($server),
+            'hard_delete' => false,
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
+
         try {
             ServerDeleted::send([
                 'email' => $user['email'],
@@ -2322,6 +2392,12 @@ class ServersController
                 ]
             );
         }
+
+        WebhookDispatcher::dispatch('server.deleted', static fn (): array => [
+            'server' => WebhookPayloads::server($server),
+            'hard_delete' => true,
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
 
         try {
             ServerDeleted::send([
@@ -2679,12 +2755,19 @@ class ServersController
             );
         }
 
+        WebhookDispatcher::dispatch('server.suspended', static fn (): array => [
+            'server' => WebhookPayloads::server(Server::getServerById((int) $server['id']) ?? $server),
+            'source' => 'admin',
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
+
         try {
+            $appUrl = $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems');
             ServerBanned::send([
                 'email' => $user['email'],
                 'subject' => 'Server suspended on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
                 'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
+                'app_url' => $appUrl,
                 'first_name' => $user['first_name'],
                 'last_name' => $user['last_name'],
                 'username' => $user['username'],
@@ -2693,6 +2776,7 @@ class ServersController
                 'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
                 'server_name' => $server['name'],
                 'suspension_reason' => $parsed['reason'],
+                'server_url' => MailTemplateSupport::serverUrl($appUrl, (string) ($server['uuidShort'] ?? '')),
             ]);
         } catch (\Exception $e) {
             App::getInstance(true)->getLogger()->error('Failed to send server suspended email: ' . $e->getMessage());
@@ -2880,12 +2964,20 @@ class ServersController
             );
         }
 
+        WebhookDispatcher::dispatch('server.unsuspended', static fn (): array => [
+            'server' => WebhookPayloads::server(Server::getServerById((int) $server['id']) ?? $server),
+            'source' => 'admin',
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
+
         try {
+            $appUrl = $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems');
+            $restoredAt = date('Y-m-d H:i');
             ServerUnbanned::send([
                 'email' => $user['email'],
                 'subject' => 'Server unsuspended on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
                 'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'fhttps://eatherpanel.mythical.systems'),
+                'app_url' => $appUrl,
                 'first_name' => $user['first_name'],
                 'last_name' => $user['last_name'],
                 'username' => $user['username'],
@@ -2893,6 +2985,10 @@ class ServersController
                 'uuid' => $user['uuid'],
                 'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
                 'server_name' => $server['name'],
+                'unsuspend_time' => $restoredAt,
+                'unsuspension_time' => $restoredAt,
+                'server_url' => MailTemplateSupport::serverUrl($appUrl, (string) ($server['uuidShort'] ?? '')),
+                'panel_url' => MailTemplateSupport::joinUrl($appUrl, 'dashboard'),
             ]);
         } catch (\Exception $e) {
             App::getInstance(true)->getLogger()->error('Failed to send server suspended email: ' . $e->getMessage());
@@ -3462,7 +3558,7 @@ class ServersController
                     $pdo = new \PDO($dsn, $databaseHost['database_username'], $databaseHost['database_password'], $options);
 
                     // Revoke privileges from the user
-                    $pdo->exec("REVOKE ALL PRIVILEGES ON {$safeDbName}.* FROM {$safeUser}@'%'");
+                    \App\Helpers\RemoteDatabaseProvisioner::revokeMySQLDatabaseGrants($pdo, $databaseName, $safeUser, "'%'");
 
                     // Drop the user
                     $pdo->exec("DROP USER IF EXISTS {$safeUser}@'%'");

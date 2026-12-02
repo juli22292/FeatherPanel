@@ -33,6 +33,9 @@ use App\Config\ConfigInterface;
 use App\CloudFlare\CloudFlareRealIP;
 use App\Mail\templates\AccountDeleted;
 use App\Plugins\Events\Events\UserEvent;
+use App\Services\Webhooks\WebhookPayloads;
+use App\Services\Webhooks\WebhookDispatcher;
+use App\Services\Servers\UserServerAccessRevoker;
 
 /**
  * Shared account deletion helpers for admin and user self-service flows.
@@ -60,7 +63,7 @@ class UserDeletionService
         if (class_exists(\App\Addons\billingplans\Chat\Subscription::class)) {
             try {
                 $active = \App\Addons\billingplans\Chat\Subscription::getActiveByUserId((int) $user['id']);
-                $subscriptionsCount = is_array($active) ? count($active) : 0;
+                $subscriptionsCount = count($active);
             } catch (\Throwable $e) {
                 App::getInstance(true)->getLogger()->warning(
                     'Failed to check billing subscriptions for account deletion: ' . $e->getMessage()
@@ -162,6 +165,9 @@ class UserDeletionService
             ];
         }
 
+        // End open console and SFTP sessions on servers the user is a subuser of before the rows go away.
+        UserServerAccessRevoker::revokeEverywhere($user);
+
         $app = App::getInstance(true);
         $config = $app->getConfig();
 
@@ -222,6 +228,12 @@ class UserDeletionService
                 'code' => 'FAILED_TO_DELETE_USER',
             ];
         }
+
+        WebhookDispatcher::dispatch('user.deleted', static fn (): array => [
+            'user' => WebhookPayloads::user($user),
+            'context' => $context,
+            'actor' => WebhookPayloads::actor($deletedBy),
+        ]);
 
         return ['success' => true];
     }

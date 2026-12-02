@@ -20,8 +20,10 @@ import Link from 'next/link';
 import axios from 'axios';
 import { toast } from 'sonner';
 import {
+    Activity,
     ArrowLeft,
     CheckCircle2,
+    Copy,
     EyeOff,
     Globe,
     Loader2,
@@ -43,6 +45,7 @@ import { PageCard } from '@/components/featherui/PageCard';
 import { Button } from '@/components/featherui/Button';
 import { Input } from '@/components/featherui/Input';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { getApiErrorMessage } from '@/lib/api-errors';
 import { cn } from '@/lib/utils';
@@ -52,7 +55,9 @@ import { useFormBaseline } from '@/hooks/useFormBaseline';
 interface ConfigField {
     name: string;
     display_name: string;
-    type: 'text' | 'textarea' | 'email' | 'url' | 'password' | 'number' | 'boolean' | 'file';
+    type: 'text' | 'textarea' | 'email' | 'url' | 'password' | 'secret' | 'number' | 'boolean' | 'file' | 'select';
+    options?: Array<string | { value?: string; label?: string; id?: string; name?: string; display_name?: string }>;
+    scope?: string;
     description: string;
     required?: boolean | string;
     default?: string | number | boolean | null;
@@ -89,6 +94,10 @@ interface Plugin {
     unmetDependencies?: string[];
     missingConfigs?: string[];
     configured?: boolean;
+    enabled?: boolean;
+    pendingMigrations?: string[];
+    pendingMigrationCount?: number;
+    cleanupTables?: string[];
 }
 
 interface PluginConfig {
@@ -189,6 +198,23 @@ export default function PluginDetailPage({ params }: { params: Promise<{ identif
         );
     }, []);
 
+    const [togglingEnabled, setTogglingEnabled] = useState(false);
+    const [runningMigrations, setRunningMigrations] = useState(false);
+    const [diagnostics, setDiagnostics] = useState<{
+        lastError?: { at?: string; source?: string; message?: string; event?: string; trace?: string } | null;
+        logTail?: string[];
+        pendingMigrationCount?: number;
+        enabled?: boolean;
+        autoDisabled?: boolean;
+        autoDisabledReason?: string;
+        failureCount?: number;
+        quarantined?: boolean;
+        safeMode?: boolean;
+    } | null>(null);
+    const [copyingDiagnostics, setCopyingDiagnostics] = useState(false);
+    const [retryingPlugin, setRetryingPlugin] = useState(false);
+    const [diagnosticsStatus, setDiagnosticsStatus] = useState<'loading' | 'ok' | 'error'>('loading');
+
     const loadPlugin = useCallback(async () => {
         setLoading(true);
         try {
@@ -248,12 +274,88 @@ export default function PluginDetailPage({ params }: { params: Promise<{ identif
         void loadPlugin();
     }, [loadPlugin]);
 
+    const loadDiagnostics = useCallback(async () => {
+        setDiagnosticsStatus('loading');
+        try {
+            const response = await axios.get(`/api/admin/plugins/${decodedIdentifier}/diagnostics`);
+            setDiagnostics(response.data?.data ?? response.data ?? null);
+            setDiagnosticsStatus('ok');
+        } catch {
+            setDiagnostics(null);
+            setDiagnosticsStatus('error');
+        }
+    }, [decodedIdentifier]);
+
+    useEffect(() => {
+        void loadDiagnostics();
+    }, [loadDiagnostics]);
+
+    const copyDiagnostics = async () => {
+        setCopyingDiagnostics(true);
+        try {
+            const response = await axios.get(`/api/admin/plugins/${decodedIdentifier}/diagnostics`);
+            const payload = response.data?.data ?? response.data ?? {};
+            setDiagnostics(payload);
+            setDiagnosticsStatus('ok');
+            await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+            toast.success(t('admin.plugins.detail.diagnostics_copied'));
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, t, 'admin.plugins.detail.diagnostics_failed'));
+        } finally {
+            setCopyingDiagnostics(false);
+        }
+    };
+
     useEffect(() => {
         const timer = setTimeout(() => void fetchSpells(), spellSearchQuery ? 500 : 0);
         return () => clearTimeout(timer);
     }, [fetchSpells, spellSearchQuery]);
 
-    const configFields = config?.configSchema || [];
+    const toggleEnabled = async (enabled: boolean) => {
+        setTogglingEnabled(true);
+        try {
+            await axios.post(`/api/admin/plugins/${decodedIdentifier}/enabled`, { enabled });
+            toast.success(
+                enabled ? t('admin.plugins.messages.enabled_success') : t('admin.plugins.messages.disabled_success'),
+            );
+            await loadPlugin();
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, t, 'admin.plugins.messages.enable_failed'));
+        } finally {
+            setTogglingEnabled(false);
+        }
+    };
+
+    const retryPlugin = async () => {
+        setRetryingPlugin(true);
+        try {
+            await axios.post(`/api/admin/plugins/${decodedIdentifier}/retry`);
+            toast.success(t('admin.plugins.messages.retry_success'));
+            await loadPlugin();
+            await loadDiagnostics();
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, t, 'admin.plugins.messages.retry_failed'));
+        } finally {
+            setRetryingPlugin(false);
+        }
+    };
+
+    const runMigrations = async () => {
+        setRunningMigrations(true);
+        try {
+            await axios.post(`/api/admin/plugins/${decodedIdentifier}/migrations/run`);
+            toast.success(t('admin.plugins.messages.migrations_success'));
+            await loadPlugin();
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, t, 'admin.plugins.messages.migrations_failed'));
+        } finally {
+            setRunningMigrations(false);
+        }
+    };
+
+    const allConfigFields = config?.configSchema || [];
+    const configFields = allConfigFields.filter((field) => field.scope !== 'server');
+    const hasServerScopedSettings = allConfigFields.some((field) => field.scope === 'server');
     const plugin = config?.plugin || config?.config;
     const author = normalizeAuthor(plugin?.author);
     const missingConfigs = plugin?.missingConfigs ?? [];
@@ -478,14 +580,34 @@ export default function PluginDetailPage({ params }: { params: Promise<{ identif
                 </div>
                 <div className={cn('rounded-lg border px-4 py-3', surfaceClass)}>
                     <p className='text-muted-foreground text-xs'>{t('admin.plugins.detail.status')}</p>
-                    <p className='mt-1 inline-flex items-center gap-1.5 text-sm font-medium'>
-                        {plugin.loaded ? (
-                            <CheckCircle2 className='h-4 w-4 text-emerald-500' />
-                        ) : (
-                            <X className='h-4 w-4 text-amber-500' />
-                        )}
-                        {plugin.loaded ? t('admin.plugins.detail.loaded') : t('admin.plugins.grid.not_loaded')}
-                    </p>
+                    <div className='mt-1 flex items-center justify-between gap-3'>
+                        <p className='inline-flex items-center gap-1.5 text-sm font-medium'>
+                            {diagnostics?.autoDisabled || plugin.enabled === false ? (
+                                diagnostics?.autoDisabled ? (
+                                    t('admin.plugins.grid.auto_disabled')
+                                ) : (
+                                    t('admin.plugins.grid.disabled')
+                                )
+                            ) : plugin.loaded ? (
+                                <>
+                                    <CheckCircle2 className='h-4 w-4 text-emerald-500' />
+                                    {t('admin.plugins.detail.loaded')}
+                                </>
+                            ) : (
+                                <>
+                                    <X className='h-4 w-4 text-amber-500' />
+                                    {t('admin.plugins.grid.not_loaded')}
+                                </>
+                            )}
+                        </p>
+                        <Switch
+                            checked={plugin.enabled !== false}
+                            disabled={togglingEnabled}
+                            onCheckedChange={(checked) => void toggleEnabled(checked)}
+                            aria-label={t('admin.plugins.actions.toggle_enabled')}
+                            data-testid={`plugin-enabled-${plugin.identifier}`}
+                        />
+                    </div>
                 </div>
                 <div className={cn('rounded-lg border px-4 py-3', surfaceClass)}>
                     <p className='text-muted-foreground text-xs'>
@@ -497,6 +619,32 @@ export default function PluginDetailPage({ params }: { params: Promise<{ identif
                 </div>
             </div>
 
+            {(plugin.pendingMigrationCount ?? plugin.pendingMigrations?.length ?? 0) > 0 ? (
+                <div
+                    className='flex flex-col gap-3 rounded-lg border px-4 py-3 sm:flex-row sm:items-center sm:justify-between'
+                    data-testid='plugin-pending-migrations-banner'
+                >
+                    <div>
+                        <p className='text-sm font-medium'>{t('admin.plugins.detail.pending_migrations_title')}</p>
+                        <p className='text-muted-foreground text-xs'>
+                            {t('admin.plugins.detail.pending_migrations_description', {
+                                count: String(plugin.pendingMigrationCount ?? plugin.pendingMigrations?.length ?? 0),
+                            })}
+                        </p>
+                    </div>
+                    <Button
+                        size='sm'
+                        variant='outline'
+                        disabled={runningMigrations}
+                        onClick={() => void runMigrations()}
+                        data-testid={`plugin-run-migrations-${plugin.identifier}`}
+                    >
+                        {runningMigrations ? <Loader2 className='mr-2 h-4 w-4 animate-spin' /> : null}
+                        {t('admin.plugins.actions.run_migrations')}
+                    </Button>
+                </div>
+            ) : null}
+
             <Tabs defaultValue='overview' className='space-y-6'>
                 <TabsList className='fp-surface flex h-auto w-full flex-wrap justify-start gap-1 rounded-lg border p-1'>
                     <TabsTrigger value='overview'>{t('admin.plugins.detail.tabs.overview')}</TabsTrigger>
@@ -504,6 +652,7 @@ export default function PluginDetailPage({ params }: { params: Promise<{ identif
                     <TabsTrigger value='visibility'>{t('admin.plugins.detail.tabs.visibility')}</TabsTrigger>
                     <TabsTrigger value='spells'>{t('admin.plugins.detail.tabs.spells')}</TabsTrigger>
                     <TabsTrigger value='actions'>{t('admin.plugins.detail.tabs.actions')}</TabsTrigger>
+                    <TabsTrigger value='health'>{t('admin.plugins.detail.tabs.health')}</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value='overview'>
@@ -611,6 +760,11 @@ export default function PluginDetailPage({ params }: { params: Promise<{ identif
                                 </p>
                             </div>
                         ) : null}
+                        {hasServerScopedSettings ? (
+                            <p className='text-muted-foreground text-sm'>
+                                {t('admin.plugins.detail.server_scope_note')}
+                            </p>
+                        ) : null}
                         {configFields.length === 0 ? (
                             <div className='border-border/30 bg-muted/15 text-muted-foreground rounded-lg border border-dashed py-12 text-center text-sm'>
                                 {t('admin.plugins.drawers.config.no_schema')}
@@ -658,14 +812,63 @@ export default function PluginDetailPage({ params }: { params: Promise<{ identif
                                                     {field.description || field.display_name}
                                                 </span>
                                             </label>
+                                        ) : field.type === 'select' ? (
+                                            <select
+                                                className='border-input bg-background ring-offset-background focus-visible:ring-ring flex h-10 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none'
+                                                value={config.settings[field.name] || ''}
+                                                required={isFieldRequired(field)}
+                                                data-testid={`plugin-setting-select-${field.name}`}
+                                                onChange={(event) => {
+                                                    const nextValue = event.target.value;
+                                                    setFieldErrors((prev) => {
+                                                        if (!prev[field.name]) return prev;
+                                                        const next = { ...prev };
+                                                        delete next[field.name];
+                                                        return next;
+                                                    });
+                                                    setConfig((prev) =>
+                                                        prev
+                                                            ? {
+                                                                  ...prev,
+                                                                  settings: {
+                                                                      ...prev.settings,
+                                                                      [field.name]: nextValue,
+                                                                  },
+                                                              }
+                                                            : prev,
+                                                    );
+                                                }}
+                                            >
+                                                <option value=''></option>
+                                                {(field.options || []).map((option) => {
+                                                    const value =
+                                                        typeof option === 'string'
+                                                            ? option
+                                                            : String(option.value ?? option.id ?? option.name ?? '');
+                                                    const label =
+                                                        typeof option === 'string'
+                                                            ? option
+                                                            : String(option.label ?? option.display_name ?? value);
+                                                    return (
+                                                        <option key={value} value={value}>
+                                                            {label}
+                                                        </option>
+                                                    );
+                                                })}
+                                            </select>
                                         ) : (
                                             <Input
                                                 type={
-                                                    field.type === 'password'
+                                                    field.type === 'password' || field.type === 'secret'
                                                         ? 'password'
                                                         : field.type === 'number'
                                                           ? 'number'
                                                           : 'text'
+                                                }
+                                                data-testid={
+                                                    field.type === 'password' || field.type === 'secret'
+                                                        ? `plugin-setting-secret-${field.name}`
+                                                        : undefined
                                                 }
                                                 value={config.settings[field.name] || ''}
                                                 placeholder={
@@ -890,6 +1093,123 @@ export default function PluginDetailPage({ params }: { params: Promise<{ identif
                                 <Package className='mr-2 h-4 w-4' />
                                 {t('admin.plugins.detail.actions.resync_assets')}
                             </Button>
+                            <Button
+                                variant='outline'
+                                onClick={() => void runMigrations()}
+                                disabled={runningMigrations}
+                                data-testid={`plugin-run-migrations-action-${decodedIdentifier}`}
+                            >
+                                {t('admin.plugins.actions.run_migrations')}
+                            </Button>
+                        </div>
+                    </PageCard>
+                </TabsContent>
+
+                <TabsContent value='health'>
+                    <PageCard
+                        title={t('admin.plugins.detail.health_title')}
+                        icon={Activity}
+                        className='fp-surface rounded-lg border p-6'
+                    >
+                        <div className='space-y-4' data-testid='plugin-health-panel'>
+                            <div className='flex flex-wrap items-center justify-between gap-3'>
+                                <p className='text-muted-foreground text-sm'>
+                                    {diagnosticsStatus === 'error'
+                                        ? t('admin.plugins.detail.health_unavailable')
+                                        : diagnostics?.lastError?.message
+                                          ? t('admin.plugins.detail.last_error')
+                                          : t('admin.plugins.detail.health_ok')}
+                                </p>
+                                {diagnosticsStatus === 'error' ? (
+                                    <Button
+                                        size='sm'
+                                        variant='outline'
+                                        onClick={() => void loadDiagnostics()}
+                                        data-testid='plugin-health-retry'
+                                    >
+                                        {t('admin.plugins.detail.health_retry')}
+                                    </Button>
+                                ) : null}
+                                {diagnostics?.autoDisabled || diagnostics?.quarantined ? (
+                                    <Button
+                                        size='sm'
+                                        variant='outline'
+                                        onClick={() => void retryPlugin()}
+                                        disabled={retryingPlugin}
+                                        data-testid='plugin-retry'
+                                    >
+                                        {retryingPlugin ? <Loader2 className='mr-2 h-4 w-4 animate-spin' /> : null}
+                                        {t('admin.plugins.detail.retry_plugin')}
+                                    </Button>
+                                ) : null}
+                                <Button
+                                    size='sm'
+                                    variant='outline'
+                                    onClick={() => void copyDiagnostics()}
+                                    disabled={copyingDiagnostics || diagnosticsStatus !== 'ok'}
+                                    data-testid='plugin-copy-diagnostics'
+                                >
+                                    {copyingDiagnostics ? (
+                                        <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                                    ) : (
+                                        <Copy className='mr-2 h-4 w-4' />
+                                    )}
+                                    {t('admin.plugins.detail.copy_diagnostics')}
+                                </Button>
+                            </div>
+                            {diagnostics?.autoDisabled ? (
+                                <div
+                                    className='border-border bg-muted/40 rounded-lg border p-3 text-sm'
+                                    data-testid='plugin-auto-disabled-reason'
+                                >
+                                    <p className='text-foreground font-medium'>
+                                        {t('admin.plugins.detail.auto_disabled_title')}
+                                    </p>
+                                    {diagnostics.autoDisabledReason ? (
+                                        <p className='text-muted-foreground mt-1'>
+                                            {t('admin.plugins.detail.auto_disabled_reason', {
+                                                reason: diagnostics.autoDisabledReason,
+                                            })}
+                                        </p>
+                                    ) : null}
+                                </div>
+                            ) : null}
+                            {diagnostics?.lastError?.message ? (
+                                <pre
+                                    className='bg-muted/40 overflow-x-auto rounded-lg border p-3 text-xs leading-5'
+                                    data-testid='plugin-last-error'
+                                >
+                                    {[
+                                        diagnostics.lastError.source,
+                                        diagnostics.lastError.event,
+                                        diagnostics.lastError.at,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    {'\n'}
+                                    {diagnostics.lastError.message}
+                                    {diagnostics.lastError.trace ? (
+                                        <>
+                                            {'\n\n'}
+                                            {t('admin.plugins.detail.stack_trace')}
+                                            {'\n'}
+                                            {diagnostics.lastError.trace}
+                                        </>
+                                    ) : null}
+                                </pre>
+                            ) : null}
+                            <div>
+                                <p className='mb-2 text-sm font-medium'>{t('admin.plugins.detail.logs_title')}</p>
+                                {diagnostics?.logTail && diagnostics.logTail.length > 0 ? (
+                                    <pre className='bg-muted/40 max-h-80 overflow-auto rounded-lg border p-3 text-xs leading-5'>
+                                        {diagnostics.logTail.join('\n')}
+                                    </pre>
+                                ) : (
+                                    <p className='text-muted-foreground text-sm'>
+                                        {t('admin.plugins.detail.logs_empty')}
+                                    </p>
+                                )}
+                            </div>
                         </div>
                     </PageCard>
                 </TabsContent>

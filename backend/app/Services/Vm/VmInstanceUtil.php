@@ -34,11 +34,14 @@ use App\Chat\Database;
 use App\Chat\VmInstance;
 use App\Chat\VmTemplate;
 use App\Chat\VmInstanceIp;
+use App\Mail\VmLifecycleMail;
 use App\Chat\VmInstanceBackup;
 use App\Config\ConfigInterface;
 use App\Chat\VmInstanceActivity;
 use App\Services\Proxmox\Proxmox;
+use App\Services\Webhooks\WebhookPayloads;
 use App\Services\Backup\BackupFifoEviction;
+use App\Services\Webhooks\WebhookDispatcher;
 
 final class VmInstanceUtil
 {
@@ -564,6 +567,7 @@ final class VmInstanceUtil
         $instanceId = (int) ($reinstallMeta['instance_id'] ?? 0);
         $ciUser = $reinstallMeta['ci_user'] ?? null;
         $ciPassword = $reinstallMeta['ci_password'] ?? null;
+        $passwordApplied = false;
         $memory = (int) ($reinstallMeta['memory'] ?? 512);
         $cpus = (int) ($reinstallMeta['cpus'] ?? 1);
         $cores = (int) ($reinstallMeta['cores'] ?? 1);
@@ -648,17 +652,26 @@ final class VmInstanceUtil
                 $descParts[] = 'User: ' . $pending['user_uuid'];
             }
             $descParts[] = 'Reinstalled: ' . date('Y-m-d H:i:s');
-            $client->setVmConfig($node, $newVmid, 'qemu', [
+            if (!is_string($ciPassword) || $ciPassword === '') {
+                $ciPassword = bin2hex(random_bytes(6));
+            }
+            $configResult = $client->setVmConfig($node, $newVmid, 'qemu', [
                 'nameserver' => '1.1.1.1 8.8.8.8',
                 'boot' => $bootOrder,
                 'memory' => $memory,
                 'sockets' => $cpus > 0 ? $cpus : 1,
                 'cores' => $cores > 0 ? $cores : 1,
                 'ciuser' => $ciUser ?? 'debian',
-                'cipassword' => $ciPassword ?? bin2hex(random_bytes(6)),
+                'cipassword' => $ciPassword,
                 'tags' => 'FeatherPanel-Managed',
                 'description' => implode(' | ', $descParts),
             ] + $networkConfig['config'], $networkConfig['deleteKeys']);
+            $passwordApplied = !empty($configResult['ok']);
+            if (!$passwordApplied) {
+                App::getInstance(true)->getLogger()->warning(
+                    'Reinstall: failed to apply QEMU password: ' . (string) ($configResult['error'] ?? 'unknown')
+                );
+            }
             if ($diskGb > 0) {
                 $cfgAfter = $client->getVmConfig($node, $newVmid, 'qemu');
                 $templateDiskGb = 0;
@@ -741,6 +754,13 @@ final class VmInstanceUtil
         }
 
         VmTask::update($reinstallId, ['status' => 'completed']);
+
+        if (is_array($instance) && $instance !== []) {
+            VmLifecycleMail::send('vm_reinstall_completed', $instance, [
+                'vm_ip' => is_string($ipAddress) ? $ipAddress : (string) ($instance['ip_address'] ?? ''),
+                'vm_password' => $passwordApplied ? (string) $ciPassword : '',
+            ]);
+        }
 
         return ['instance' => $instance, 'new_vmid' => $newVmid];
     }
@@ -1026,6 +1046,67 @@ final class VmInstanceUtil
     }
 
     /**
+     * Config key of the main disk: rootfs for LXC, the first of scsi0/virtio0/sata0/ide0 present for QEMU.
+     */
+    public static function primaryDiskKey(array $config, string $vmType): ?string
+    {
+        if ($vmType === 'lxc') {
+            return isset($config['rootfs']) ? 'rootfs' : null;
+        }
+        foreach (['scsi0', 'virtio0', 'sata0', 'ide0'] as $candidate) {
+            if (isset($config[$candidate]) && is_string($config[$candidate])) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * New size in GB after a Proxmox resize request: "40G" sets it, "+5G" adds to $currentGb.
+     * M rounds up, T = 1024 GB, no unit means GB. Returns null for anything else.
+     */
+    public static function diskSizeGbAfterResize(string $size, int $currentGb): ?int
+    {
+        if (!preg_match('/^(\+)?(\d+)([GgMmTt])?$/', trim($size), $m)) {
+            return null;
+        }
+        $num = (int) $m[2];
+        $gb = match (strtolower($m[3] ?? 'g')) {
+            'm' => (int) ceil($num / 1024),
+            't' => $num * 1024,
+            default => $num,
+        };
+
+        return $m[1] === '+' ? $currentGb + $gb : $gb;
+    }
+
+    /**
+     * Size in GB from a Proxmox disk spec such as "local-lvm:vm-100-disk-0,size=40G" (M rounds up, T = 1024 GB).
+     */
+    public static function diskSizeGbFromSpec(string $spec): ?int
+    {
+        foreach (explode(',', $spec) as $part) {
+            $part = trim($part);
+            if (!str_starts_with($part, 'size=')) {
+                continue;
+            }
+            if (!preg_match('/^(\d+)([GgMmTt])?$/', substr($part, 5), $m)) {
+                return null;
+            }
+            $num = (int) $m[1];
+
+            return match (strtolower($m[2] ?? 'g')) {
+                'm' => (int) ceil($num / 1024),
+                't' => $num * 1024,
+                default => $num,
+            };
+        }
+
+        return null;
+    }
+
+    /**
      * QEMU cdrom slots that reference a real ISO/import image (not the cloud-init seed).
      *
      * @param array<string, mixed> $config Proxmox qemu config key => value
@@ -1128,6 +1209,13 @@ final class VmInstanceUtil
             if ($instance) {
                 self::deleteInstanceBackups($instance, null);
             }
+        }
+
+        if ($instance) {
+            VmLifecycleMail::send('vm_deleted', $instance, [
+                'user_uuid' => $instance['user_uuid'] ?? $task['user_uuid'] ?? '',
+                'vm_ip' => $instance['ip_address'] ?? '',
+            ]);
         }
 
         // 5. DB cleanup
@@ -1257,6 +1345,11 @@ final class VmInstanceUtil
             : null;
         $primaryVmIpId = (int) $primaryAssignment['vm_ip_id'];
 
+        $ciPassword = isset($meta['ci_password']) && is_string($meta['ci_password']) && $meta['ci_password'] !== ''
+            ? $meta['ci_password']
+            : bin2hex(random_bytes(6));
+        $passwordApplied = false;
+
         if ($vmType === 'qemu') {
             $requestedDiskGb = (int) ($meta['disk'] ?? 0);
             if ($requestedDiskGb > 0 && !$skipStart) { // If skipStart is false, it means we are doing it all at once
@@ -1264,7 +1357,7 @@ final class VmInstanceUtil
             }
 
             $networkConfig = self::buildNetworkConfig('qemu', $networkAssignments, []);
-            $client->setVmConfig($node, $vmid, 'qemu', [
+            $configResult = $client->setVmConfig($node, $vmid, 'qemu', [
                 'memory' => $memory,
                 'sockets' => $cpus,
                 'cores' => $cores,
@@ -1272,10 +1365,16 @@ final class VmInstanceUtil
                 'onboot' => $onBoot ? 1 : 0,
                 'boot' => 'order=scsi0',
                 'ciuser' => $meta['ci_user'] ?? 'debian',
-                'cipassword' => $meta['ci_password'] ?? bin2hex(random_bytes(6)),
+                'cipassword' => $ciPassword,
                 'tags' => 'FeatherPanel-Managed',
                 'description' => "FeatherPanel Managed VM | IP: {$primaryIpAddress} | Hostname: $hostname | User: {$task['user_uuid']} | Created: " . date('Y-m-d H:i:s'),
             ] + (!empty($meta['managed_guest_access']) ? ['agent' => 'enabled=1'] : []) + $networkConfig['config']);
+            $passwordApplied = !empty($configResult['ok']);
+            if (!$passwordApplied) {
+                App::getInstance(true)->getLogger()->warning(
+                    'VM create: failed to apply QEMU password: ' . (string) ($configResult['error'] ?? 'unknown')
+                );
+            }
         } else {
             $networkConfig = self::buildNetworkConfig('lxc', $networkAssignments, []);
             $client->setVmConfig($node, $vmid, 'lxc', [
@@ -1314,6 +1413,7 @@ final class VmInstanceUtil
             'cores' => $cores,
             'disk_gb' => (int) ($meta['disk'] ?? 10),
             'on_boot' => $onBoot ? 1 : 0,
+            'external_id' => isset($meta['external_id']) && is_string($meta['external_id']) ? $meta['external_id'] : null,
         ];
         $brNorm = BackupFifoEviction::normalizeEntityOverride($meta['backup_retention_mode'] ?? null);
         if ($brNorm !== null) {
@@ -1345,6 +1445,17 @@ final class VmInstanceUtil
             'metadata' => ['hostname' => $hostname, 'vmid' => $vmid],
             'ip' => '127.0.0.1',
         ]);
+
+        if ($instance) {
+            WebhookDispatcher::dispatch('vds.created', static fn (): array => [
+                'vds' => WebhookPayloads::vds(VmInstance::getById((int) $instance['id']) ?? $instance),
+                'actor' => null,
+            ]);
+            VmLifecycleMail::send('vm_created', $instance, [
+                'vm_ip' => $primaryIpAddress,
+                'vm_password' => $passwordApplied ? $ciPassword : '',
+            ]);
+        }
     }
 
     private static function completeBackup(string $taskId, array $task, array $meta, Proxmox $client): void

@@ -23,13 +23,33 @@ import { cn } from '@/lib/utils';
  */
 export const MAIL_FRAME_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
 
+const CSP =
+    "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">";
+
 /** Wraps a mail body in a minimal document: links open in a new tab, scripts are off. */
 export function buildMailFrameDocument(html: string): string {
+    const trimmed = html.trim();
+    const isFullDocument = /<!DOCTYPE html|<html[\s>]/i.test(trimmed);
+    if (isFullDocument) {
+        if (/<head[^>]*>/i.test(trimmed)) {
+            return trimmed.replace(/<head[^>]*>/i, (open) => `${open}${CSP}<base target="_blank">`);
+        }
+        if (/<html[^>]*>/i.test(trimmed)) {
+            return trimmed.replace(/<html[^>]*>/i, (open) => `${open}<head>${CSP}<base target="_blank"></head>`);
+        }
+        const withoutDoctype = trimmed.replace(/^<!DOCTYPE html[^>]*>/i, '').trim();
+        return buildWrappedDocument(withoutDoctype);
+    }
+
+    return buildWrappedDocument(html);
+}
+
+function buildWrappedDocument(html: string): string {
     return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+${CSP}
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <base target="_blank">
 <style>
@@ -55,7 +75,7 @@ export default function MailHtmlFrame({ html, title, className }: MailHtmlFrameP
             srcDoc={buildMailFrameDocument(html)}
             sandbox={MAIL_FRAME_SANDBOX}
             referrerPolicy='no-referrer'
-            className={cn('w-full border-0 bg-white', className)}
+            className={cn('w-full border-0 bg-[#f7f7f8]', className)}
             title={title}
         />
     );

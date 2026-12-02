@@ -16,7 +16,9 @@
  */
 
 use App\Plugins\PluginEvents;
+use App\Plugins\PluginHealth;
 use PHPUnit\Framework\TestCase;
+use App\Plugins\PluginIsolation;
 
 class PluginEventsTest extends TestCase
 {
@@ -129,5 +131,133 @@ class PluginEventsTest extends TestCase
         $events->emit('test.event');
         // Should still be 1, not 2
         $this->assertEquals(1, $callCount);
+    }
+
+    public function testEmitIsolatesListenerExceptions(): void
+    {
+        $events = new PluginEvents();
+        $callCount = 0;
+        $events->on('test.event', function () {
+            throw new RuntimeException('boom');
+        });
+        $events->on('test.event', function () use (&$callCount) {
+            ++$callCount;
+        });
+        $events->emit('test.event');
+        $this->assertSame(1, $callCount);
+    }
+
+    public function testFilterTransformsAndKeepsNullReturns(): void
+    {
+        $events = new PluginEvents();
+        $events->on('mail.filter', function ($value) {
+            return $value . '-a';
+        });
+        $events->on('mail.filter', function ($value) {
+            return null;
+        });
+        $events->on('mail.filter', function ($value) {
+            return $value . '-b';
+        });
+        $this->assertSame('start-a-b', $events->filter('mail.filter', 'start'));
+    }
+
+    public function testUntilReturnsFirstNonNull(): void
+    {
+        $events = new PluginEvents();
+        $events->on('lookup', function () {
+            return null;
+        });
+        $events->on('lookup', function () {
+            return 'found';
+        });
+        $events->on('lookup', function () {
+            return 'later';
+        });
+        $this->assertSame('found', $events->until('lookup'));
+        $this->assertNull((new PluginEvents())->until('missing'));
+    }
+
+    public function testFilterCancellableKeepsCancellation(): void
+    {
+        $events = new PluginEvents();
+        $events->on('onMailSending', function (array $data) {
+            return false;
+        });
+        $events->on('onMailSending', function (array $data) {
+            $data['subject'] = 'replaced';
+
+            return $data;
+        });
+        $this->assertFalse($events->filterCancellable('onMailSending', ['subject' => 'hello', 'body' => 'x', 'user_uuid' => 'u']));
+    }
+
+    public function testClosureListenerFailuresAreAttributedToTheRegisteringPlugin(): void
+    {
+        $cleanup = $this->isolateHealth();
+        $events = new PluginEvents();
+        PluginIsolation::run('ownedplugin', 'events', static function () use ($events) {
+            $events->on('owned.event', static function () {
+                throw new RuntimeException('from closure');
+            });
+        });
+        try {
+            $events->emit('owned.event');
+            $this->assertTrue(PluginIsolation::isQuarantined('ownedplugin'));
+            $this->assertFalse(PluginIsolation::isQuarantined('unknown'));
+        } finally {
+            $cleanup();
+        }
+    }
+
+    public function testQuarantinedPluginListenersAreSkipped(): void
+    {
+        $cleanup = $this->isolateHealth();
+        $events = new PluginEvents();
+        $later = 0;
+        $core = 0;
+        PluginIsolation::run('brokenlisten', 'events', static function () use ($events, &$later) {
+            $events->on('skip.event', static function () {
+                throw new RuntimeException('first');
+            });
+            $events->on('skip.event', static function () use (&$later) {
+                ++$later;
+            });
+        });
+        $events->on('skip.event', static function () use (&$core) {
+            ++$core;
+        });
+        $events->emit('skip.event');
+        try {
+            $this->assertSame(0, $later);
+            $this->assertSame(1, $core);
+            $this->assertTrue(PluginIsolation::isQuarantined('brokenlisten'));
+        } finally {
+            $cleanup();
+        }
+    }
+
+    /**
+     * @return callable(): void
+     */
+    private function isolateHealth(): callable
+    {
+        $dir = sys_get_temp_dir() . '/fp-ev-health-' . uniqid('', true);
+        mkdir($dir, 0777, true);
+        PluginHealth::setLogDir($dir);
+        PluginIsolation::reset();
+        PluginIsolation::setSafeModeOverride(false);
+
+        return static function () use ($dir): void {
+            PluginIsolation::reset();
+            PluginIsolation::setSafeModeOverride(null);
+            PluginHealth::setLogDir(null);
+            if (is_dir($dir)) {
+                foreach (glob($dir . '/*') ?: [] as $file) {
+                    @unlink($file);
+                }
+                @rmdir($dir);
+            }
+        };
     }
 }

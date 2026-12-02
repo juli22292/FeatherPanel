@@ -22,10 +22,13 @@ use App\Chat\Node;
 use App\Chat\User;
 use App\Chat\Server;
 use App\Config\ConfigInterface;
+use App\Mail\MailTemplateSupport;
 use App\Mail\templates\ServerBanned;
 use App\Helpers\ModerationReasonHelper;
-use App\Services\Server\WingsSuspensionSync;
 use App\Plugins\Events\Events\ServerEvent;
+use App\Services\Webhooks\WebhookPayloads;
+use App\Services\Server\WingsSuspensionSync;
+use App\Services\Webhooks\WebhookDispatcher;
 
 /**
  * Suspension Service for FeatherZeroTrust.
@@ -111,17 +114,25 @@ class SuspensionService
                 );
             }
 
+            WebhookDispatcher::dispatch('server.suspended', static fn (): array => [
+                'server' => WebhookPayloads::server(Server::getServerById((int) $server['id']) ?? $server),
+                'source' => 'featherzerotrust',
+                'reason' => $reason,
+                'actor' => null,
+            ]);
+
             // Send email notification to server owner
             $config = App::getInstance(true)->getConfig();
             $user = User::getUserById($server['owner_id']);
 
             if ($user) {
                 try {
+                    $appUrl = $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems');
                     ServerBanned::send([
                         'email' => $user['email'],
                         'subject' => 'Server suspended on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
                         'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                        'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
+                        'app_url' => $appUrl,
                         'first_name' => $user['first_name'],
                         'last_name' => $user['last_name'],
                         'username' => $user['username'],
@@ -130,6 +141,7 @@ class SuspensionService
                         'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
                         'server_name' => $server['name'],
                         'suspension_reason' => $reason,
+                        'server_url' => MailTemplateSupport::serverUrl($appUrl, (string) ($server['uuidShort'] ?? '')),
                     ]);
                 } catch (\Exception $e) {
                     App::getInstance(true)->getLogger()->error('FeatherZeroTrust: Failed to send server suspended email: ' . $e->getMessage());

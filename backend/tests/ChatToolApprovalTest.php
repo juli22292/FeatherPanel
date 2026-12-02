@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use App\Services\Chatbot\ToolApproval;
 use App\Services\Chatbot\ChatbotRuntime;
 use App\Services\Chatbot\Tools\VdsToolHandler;
+use App\Services\Chatbot\Tools\WebSpaceToolHandler;
 
 final class ChatToolApprovalTest extends TestCase
 {
@@ -19,6 +20,54 @@ final class ChatToolApprovalTest extends TestCase
         $response = 'TOOL_CALL: write_file ' . json_encode($params, JSON_THROW_ON_ERROR) . "\nOne change.";
         self::assertSame([['tool' => 'write_file', 'params' => $params]], ChatbotRuntime::parseToolCalls($response));
         self::assertSame('One change.', trim(ChatbotRuntime::removeToolCalls($response)));
+    }
+
+    public function testWebSpaceChangesAreProposedForTheExactWebSpace(): void
+    {
+        $app = App::getInstance(false, true, true);
+        $db = Database::getPdoConnection();
+        $uuid = 'b6f6403b-7d25-42ee-9d6c-055092c0063a';
+        $spaceUuid = 'c8c0deab-1744-422f-ad94-7af1a0c27e9f';
+        $location = null;
+        try {
+            User::createUser([
+                'uuid' => $uuid, 'username' => 'webapprovaltest', 'email' => 'web-approval@example.test',
+                'first_name' => 'Web', 'last_name' => 'Test', 'role_id' => 4,
+                'password' => password_hash('fixture', PASSWORD_DEFAULT),
+                'remember_token' => bin2hex(random_bytes(16)), 'avatar' => 'https://example.test/avatar',
+            ]);
+            $user = User::getUserByUuid($uuid);
+            self::assertIsArray($user);
+            $conversation = ChatConversation::createConversation(['user_uuid' => $uuid, 'title' => 'WebSpace approval', 'scope' => 'webspace']);
+            self::assertIsInt($conversation);
+
+            $db->exec("INSERT INTO featherpanel_locations (name) VALUES ('WebSpace approval fixture')");
+            $location = (int) $db->lastInsertId();
+            $db->prepare("INSERT INTO featherpanel_web_nodes (uuid, name, location_id, fqdn, daemon_token_id, daemon_token)
+                VALUES ('4134e6f4-4c4a-48c6-9aa9-807e8a2c2bf4', 'Fixture', ?, '127.0.0.1', ?, ?)")
+                ->execute([$location, $app->encryptValue('fixture-token-id'), $app->encryptValue('fixture-token')]);
+            $node = (int) $db->lastInsertId();
+            $plate = (int) $db->query('SELECT id FROM featherpanel_webplates ORDER BY id LIMIT 1')->fetchColumn();
+            self::assertGreaterThan(0, $plate);
+            $db->prepare("INSERT INTO featherpanel_webspaces (uuid, uuid_short, name, web_node_id, webplate_id, owner_id)
+                VALUES (?, 'c8c0deab', 'Approval test WebSpace', ?, ?, ?)")
+                ->execute([$spaceUuid, $node, $plate, $user['id']]);
+
+            $result = ToolApproval::dispatch(new WebSpaceToolHandler(), [
+                'tool' => 'renew_ssl',
+                'params' => ['uuid_short' => 'c8c0deab'],
+            ], $user, [], $conversation);
+            self::assertTrue($result['approval_required']);
+            $approval = ToolApproval::listFor($conversation, $uuid)[0];
+            self::assertStringContainsString('Approval test WebSpace', $approval['target']);
+            self::assertSame(['uuid' => $spaceUuid], ToolApproval::details($approval['id'], $uuid)['params']);
+            self::assertSame('rejected', ToolApproval::decide($approval['id'], $user, false));
+        } finally {
+            if ($location) {
+                $db->prepare('DELETE FROM featherpanel_locations WHERE id = ?')->execute([$location]);
+            }
+            $db->prepare('DELETE FROM featherpanel_users WHERE uuid = ?')->execute([$uuid]);
+        }
     }
 
     public function testVdsToolRunsOnlyForAnOwnedUnexpiredApprovalAndAtMostOnce(): void

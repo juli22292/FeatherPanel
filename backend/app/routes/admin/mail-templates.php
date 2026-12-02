@@ -44,13 +44,28 @@ return function (RouteCollection $routes): void {
         ['GET'],
     );
 
+    // Catalog of placeholders, default templates, and builder block types
+    App::getInstance(true)->registerAdminRoute(
+        $routes,
+        'admin-mail-templates-meta',
+        '/api/admin/mail-templates/meta',
+        function (Request $request) {
+            return (new MailTemplatesController())->meta($request);
+        },
+        Permissions::ADMIN_TEMPLATE_EMAIL_VIEW,
+        ['GET']
+    );
+
+    // Render a subject/body or builder blocks with the real parser
     App::getInstance(true)->registerAdminRoute(
         $routes,
         'admin-mail-templates-preview',
         '/api/admin/mail-templates/preview',
-        static fn (Request $request) => (new MailTemplatesController())->preview($request),
+        function (Request $request) {
+            return (new MailTemplatesController())->preview($request);
+        },
         Permissions::ADMIN_TEMPLATE_EMAIL_VIEW,
-        ['POST'],
+        ['POST']
     );
 
     // Get specific mail template
@@ -130,6 +145,40 @@ return function (RouteCollection $routes): void {
             return (new MailTemplatesController())->restore($request, (int) $id);
         },
         Permissions::ADMIN_TEMPLATE_EMAIL_EDIT,
+        ['POST']
+    );
+
+    // Reset a built-in template to its default subject and body
+    App::getInstance(true)->registerAdminRoute(
+        $routes,
+        'admin-mail-templates-reset',
+        '/api/admin/mail-templates/{id}/reset',
+        function (Request $request, array $args) {
+            $id = $args['id'] ?? null;
+            if (!$id || !is_numeric($id)) {
+                return ApiResponse::error('Invalid template ID', 'INVALID_TEMPLATE_ID', 400);
+            }
+
+            return (new MailTemplatesController())->reset($request, (int) $id);
+        },
+        Permissions::ADMIN_TEMPLATE_EMAIL_EDIT,
+        ['POST']
+    );
+
+    // Duplicate a mail template
+    App::getInstance(true)->registerAdminRoute(
+        $routes,
+        'admin-mail-templates-duplicate',
+        '/api/admin/mail-templates/{id}/duplicate',
+        function (Request $request, array $args) {
+            $id = $args['id'] ?? null;
+            if (!$id || !is_numeric($id)) {
+                return ApiResponse::error('Invalid template ID', 'INVALID_TEMPLATE_ID', 400);
+            }
+
+            return (new MailTemplatesController())->duplicate($request, (int) $id);
+        },
+        Permissions::ADMIN_TEMPLATE_EMAIL_CREATE,
         ['POST']
     );
 

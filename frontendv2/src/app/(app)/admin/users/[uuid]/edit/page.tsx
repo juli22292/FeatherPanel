@@ -109,7 +109,7 @@ interface ApiUser {
     first_name?: string;
     last_name?: string;
     email?: string;
-    external_id?: number | null;
+    external_id?: string | null;
     first_ip?: string;
     last_ip?: string;
     banned?: string;
@@ -136,7 +136,7 @@ interface ApiUser {
     ldap_provider_uuid?: string | null;
     ldap_dn?: string | null;
     activities?: { name: string; context: string; ip_address: string; created_at: string }[];
-    mails?: { id: number; subject: string; status: string; created_at: string; body?: string }[];
+    mails?: { id: number; subject: string; status: string; created_at: string }[];
 }
 
 interface EditForm {
@@ -145,7 +145,7 @@ interface EditForm {
     last_name: string;
     email: string;
     role_id: string;
-    external_id?: number | null;
+    external_id?: string | null;
     password?: string;
     webspace_limit?: string;
 }
@@ -218,6 +218,7 @@ export default function UserEditPage({ params }: { params: Promise<{ uuid: strin
     const [ssoGenerating, setSsoGenerating] = useState(false);
     const [ssoLink, setSsoLink] = useState<string | null>(null);
     const [mailPreview, setMailPreview] = useState<{
+        id: number;
         subject: string;
         body?: string;
         status: string;
@@ -299,7 +300,7 @@ export default function UserEditPage({ params }: { params: Promise<{ uuid: strin
                 role_id: apiUser.role_id != null ? String(apiUser.role_id) : '',
                 external_id:
                     apiUser.external_id !== null && apiUser.external_id !== undefined
-                        ? Number(apiUser.external_id)
+                        ? String(apiUser.external_id)
                         : undefined,
                 password: '',
                 webspace_limit: String(apiUser.webspace_limit ?? 0),
@@ -390,8 +391,14 @@ export default function UserEditPage({ params }: { params: Promise<{ uuid: strin
                 delete patchData.password;
             }
 
-            if (patchData.external_id === undefined || patchData.external_id === null || patchData.external_id === 0) {
+            // Only send external_id when it changed (it is a root-only field); empty clears it.
+            const newExternalId = String(patchData.external_id ?? '').trim();
+            const oldExternalId =
+                user.external_id === null || user.external_id === undefined ? '' : String(user.external_id);
+            if (newExternalId === oldExternalId) {
                 delete patchData.external_id;
+            } else {
+                patchData.external_id = newExternalId === '' ? null : newExternalId;
             }
 
             if (patchData.webspace_limit !== undefined) {
@@ -592,9 +599,22 @@ export default function UserEditPage({ params }: { params: Promise<{ uuid: strin
         }
     };
 
-    const showMailPreview = (mail: { subject: string; body?: string; status: string; created_at: string }) => {
-        setMailPreview(mail);
+    const showMailPreview = async (mail: { id: number; subject: string; status: string; created_at: string }) => {
+        setMailPreview({ ...mail, body: undefined });
         setMailPreviewOpen(true);
+        if (!user) return;
+        try {
+            const { data } = await axios.get(`/api/admin/users/${user.uuid}/mails/${mail.id}`);
+            if (data?.success && data.data?.mail) {
+                setMailPreview((current) =>
+                    current && current.id === mail.id ? { ...current, body: data.data.mail.body ?? '' } : current,
+                );
+            } else {
+                toast.error(getApiErrorMessageFromPayload(data, t, 'common.error'));
+            }
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, t, 'common.error'));
+        }
     };
 
     const handleResendMail = async (mail: { id: number; subject: string; status: string }) => {
@@ -685,7 +705,7 @@ export default function UserEditPage({ params }: { params: Promise<{ uuid: strin
         try {
             await axios.post(`/api/admin/users/${user.uuid}/impersonate`);
             // Full reload so the session, navigation and permissions switch to the user.
-            window.location.href = '/dashboard';
+            window.location.href = window.location.origin + '/dashboard';
         } catch (e) {
             toast.error(getApiErrorMessage(e, t, 'impersonation.startFailed'));
             setImpersonating(false);
@@ -818,12 +838,13 @@ export default function UserEditPage({ params }: { params: Promise<{ uuid: strin
                                     <Label htmlFor='edit-externalid'>{t('admin.users.edit.form.external_id')}</Label>
                                     <Input
                                         id='edit-externalid'
-                                        type='number'
+                                        type='text'
+                                        maxLength={191}
                                         value={editForm.external_id ?? ''}
                                         onChange={(e) =>
                                             setEditForm({
                                                 ...editForm,
-                                                external_id: e.target.value === '' ? undefined : Number(e.target.value),
+                                                external_id: e.target.value,
                                             })
                                         }
                                         placeholder={t('admin.users.edit.form.external_id_help')}

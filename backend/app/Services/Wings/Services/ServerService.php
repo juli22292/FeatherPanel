@@ -298,6 +298,9 @@ class ServerService
 
                 throw $e;
             }
+        } catch (WingsRequestException $e) {
+            // Keep a daemon 404 (folder not found) so callers can tell it apart from other failures.
+            return new WingsResponse(['error' => $e->getMessage()], (int) $e->getCode() === 404 ? 404 : 500);
         } catch (\Exception $e) {
             return new WingsResponse(['error' => $e->getMessage()], 500);
         }
@@ -1136,12 +1139,27 @@ class ServerService
      */
     public function deAuthUser(string $user, string $serverUuid): WingsResponse
     {
+        return $this->deAuthUserFromServers($user, [$serverUuid]);
+    }
+
+    /**
+     * Ends the user's websocket and SFTP sessions on the given servers and rejects tokens issued before now.
+     *
+     * @param list<string> $serverUuids at least one server; an empty list would mean every server on the node
+     */
+    public function deAuthUserFromServers(string $user, array $serverUuids, int $maxRetries = 3): WingsResponse
+    {
+        $serverUuids = array_values(array_filter(array_map('strval', $serverUuids), static fn (string $u): bool => $u !== ''));
+        if ($serverUuids === []) {
+            return new WingsResponse(['skipped' => true, 'reason' => 'no servers'], 204);
+        }
+
         try {
             $data = [
                 'user' => $user,
-                'servers' => [$serverUuid],
+                'servers' => $serverUuids,
             ];
-            $response = $this->connection->post('/api/deauthorize-user', $data);
+            $response = $this->connection->post('/api/deauthorize-user', $data, [], $maxRetries);
 
             return new WingsResponse($response, 204);
         } catch (WingsRequestException $e) {

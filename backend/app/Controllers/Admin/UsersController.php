@@ -33,6 +33,7 @@ use App\Chat\MailQueue;
 use App\Chat\Allocation;
 use App\Chat\VmInstance;
 use App\Helpers\UUIDUtils;
+use App\Helpers\ExternalId;
 use App\Helpers\TimeHelper;
 use App\Helpers\ApiResponse;
 use OpenApi\Attributes as OA;
@@ -46,8 +47,11 @@ use App\Mail\templates\AccountBanned;
 use App\Helpers\ModerationReasonHelper;
 use App\Mail\templates\AccountUnBanned;
 use App\Plugins\Events\Events\UserEvent;
+use App\Services\Webhooks\WebhookPayloads;
+use App\Services\Webhooks\WebhookDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use App\Services\Servers\UserServerAccessRevoker;
 
 #[OA\Schema(
     schema: 'User',
@@ -72,7 +76,7 @@ use Symfony\Component\HttpFoundation\Response;
             new OA\Property(property: 'color', type: 'string', description: 'Role color'),
         ], description: 'User role information'),
         new OA\Property(property: 'activities', type: 'array', items: new OA\Items(type: 'object'), description: 'User activities'),
-        new OA\Property(property: 'mails', type: 'array', items: new OA\Items(type: 'object'), description: 'User mail history'),
+        new OA\Property(property: 'mails', type: 'array', items: new OA\Items(ref: '#/components/schemas/UserMail'), description: 'User mail history (subject, status and date; open one mail with /api/admin/users/{uuid}/mails/{id})'),
     ]
 )]
 #[OA\Schema(
@@ -101,6 +105,7 @@ use Symfony\Component\HttpFoundation\Response;
         new OA\Property(property: 'password', type: 'string', description: 'Password', minLength: 8, maxLength: 255),
         new OA\Property(property: 'avatar', type: 'string', format: 'uri', nullable: true, description: 'Avatar URL'),
         new OA\Property(property: 'role_id', type: 'integer', nullable: true, description: 'Role ID (defaults to 1)'),
+        new OA\Property(property: 'external_id', type: 'string', nullable: true, maxLength: 191, description: 'ID in an external system such as a billing panel: letters, digits and ._:@- (unique; null or empty clears it)'),
     ]
 )]
 #[OA\Schema(
@@ -115,6 +120,7 @@ use Symfony\Component\HttpFoundation\Response;
         new OA\Property(property: 'avatar', type: 'string', format: 'uri', nullable: true, description: 'Avatar URL'),
         new OA\Property(property: 'role_id', type: 'integer', nullable: true, description: 'Role ID'),
         new OA\Property(property: 'banned', type: 'boolean', nullable: true, description: 'Banned status'),
+        new OA\Property(property: 'external_id', type: 'string', nullable: true, maxLength: 191, description: 'ID in an external system such as a billing panel: letters, digits and ._:@- (unique; null or empty clears it; full administrators only)'),
     ]
 )]
 #[OA\Schema(
@@ -131,9 +137,8 @@ use Symfony\Component\HttpFoundation\Response;
     schema: 'UserMail',
     type: 'object',
     properties: [
+        new OA\Property(property: 'id', type: 'integer', description: 'Mail list entry ID'),
         new OA\Property(property: 'subject', type: 'string', description: 'Mail subject'),
-        new OA\Property(property: 'template', type: 'string', description: 'Mail template'),
-        new OA\Property(property: 'data', type: 'object', description: 'Mail data'),
         new OA\Property(property: 'status', type: 'string', description: 'Mail status'),
         new OA\Property(property: 'created_at', type: 'string', format: 'date-time', description: 'Mail timestamp'),
     ]
@@ -503,20 +508,7 @@ class UsersController
             return $activity;
         }, Activity::getActivitiesByUser($user['uuid']));
 
-        $mailList = MailList::getByUserUuid($user['uuid']);
-        $queueIds = array_column($mailList, 'queue_id');
-        $mailQueues = MailQueue::getByIds($queueIds);
-        $user['mails'] = [];
-        foreach ($mailList as $mailListEntry) {
-            $queueId = (int) ($mailListEntry['queue_id'] ?? 0);
-            if (!isset($mailQueues[$queueId])) {
-                continue;
-            }
-            $mail = MailQueue::redactOneTimeCode($mailQueues[$queueId]);
-            $mail['id'] = (int) $mailListEntry['id'];
-            unset($mail['user_uuid'], $mail['deleted'], $mail['locked'], $mail['updated_at']);
-            $user['mails'][] = $mail;
-        }
+        $user['mails'] = self::mailSummaries($user['uuid']);
         if ($app->isDemoMode()) {
             $user['first_ip'] = $app->getIPIntoFBIFormat();
             $user['last_ip'] = $app->getIPIntoFBIFormat();
@@ -562,7 +554,7 @@ class UsersController
     public function showByExternalId(Request $request, string $externalId): Response
     {
         $app = App::getInstance(true);
-        if (empty($externalId)) {
+        if ($externalId === '') {
             return ApiResponse::error('External ID is required', 'INVALID_EXTERNAL_ID', 400);
         }
 
@@ -604,20 +596,7 @@ class UsersController
             return $activity;
         }, Activity::getActivitiesByUser($user['uuid']));
 
-        $mailList = MailList::getByUserUuid($user['uuid']);
-        $queueIds = array_column($mailList, 'queue_id');
-        $mailQueues = MailQueue::getByIds($queueIds);
-        $user['mails'] = [];
-        foreach ($mailList as $mailListEntry) {
-            $queueId = (int) ($mailListEntry['queue_id'] ?? 0);
-            if (!isset($mailQueues[$queueId])) {
-                continue;
-            }
-            $mail = MailQueue::redactOneTimeCode($mailQueues[$queueId]);
-            $mail['id'] = (int) $mailListEntry['id'];
-            unset($mail['user_uuid'], $mail['deleted'], $mail['locked'], $mail['updated_at']);
-            $user['mails'][] = $mail;
-        }
+        $user['mails'] = self::mailSummaries($user['uuid']);
 
         if ($app->isDemoMode()) {
             $user['first_ip'] = $app->getIPIntoFBIFormat();
@@ -714,6 +693,12 @@ class UsersController
         if (User::getUserByUsername($data['username'])) {
             return ApiResponse::error('Username already exists', 'USERNAME_ALREADY_EXISTS', 409);
         }
+        if (array_key_exists('external_id', $data)) {
+            $externalIdError = self::applyExternalId($data, null);
+            if ($externalIdError !== null) {
+                return $externalIdError;
+            }
+        }
         // Hash password
         $tempPassword = $data['password'];
         $data['password'] = password_hash($data['password'], PASSWORD_BCRYPT);
@@ -740,24 +725,42 @@ class UsersController
                 return $reauth;
             }
         }
-        $userId = User::createUser($data);
+        try {
+            $userId = User::createUser($data);
+        } catch (\PDOException $e) {
+            $conflict = self::externalIdConflict($data, null, $e);
+            if ($conflict !== null) {
+                return $conflict;
+            }
+            throw $e;
+        }
         if (!$userId) {
+            $conflict = self::externalIdConflict($data, null, null);
+            if ($conflict !== null) {
+                return $conflict;
+            }
+
             return ApiResponse::error('Failed to create user', 'FAILED_TO_CREATE_USER', 500);
         }
 
-        Welcome::send([
-            'email' => $data['email'],
-            'subject' => 'Welcome to ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-            'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-            'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
-            'first_name' => $data['first_name'],
-            'last_name' => $data['last_name'],
-            'password' => $tempPassword,
-            'username' => $data['username'],
-            'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
-            'uuid' => $data['uuid'],
-            'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
-        ]);
+        // The account exists from here on; the welcome email is best effort.
+        try {
+            Welcome::send([
+                'email' => $data['email'],
+                'subject' => 'Welcome to ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
+                'first_name' => $data['first_name'],
+                'last_name' => $data['last_name'],
+                'password' => $tempPassword,
+                'username' => $data['username'],
+                'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
+                'uuid' => $data['uuid'],
+                'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
+            ]);
+        } catch (\Throwable $e) {
+            App::getInstance(true)->getLogger()->error('User ' . $userId . ' created, but the welcome email could not be sent: ' . $e->getMessage());
+        }
 
         Activity::createActivity([
             'user_uuid' => $data['uuid'],
@@ -776,16 +779,26 @@ class UsersController
         // Emit event
         global $eventManager;
         if (isset($eventManager) && $eventManager !== null) {
-            $eventManager->emit(
-                UserEvent::onUserCreated(),
-                [
-                    'user' => $data,
-                    'user_id' => $userId,
-                    'uuid' => $data['uuid'],
-                    'created_by' => $request->attributes->get('user'),
-                ]
-            );
+            try {
+                $eventManager->emit(
+                    UserEvent::onUserCreated(),
+                    [
+                        'user' => $data,
+                        'user_id' => $userId,
+                        'uuid' => $data['uuid'],
+                        'created_by' => $request->attributes->get('user'),
+                    ]
+                );
+            } catch (\Throwable $e) {
+                App::getInstance(true)->getLogger()->error('User ' . $userId . ' created, but a user-created event listener failed: ' . $e->getMessage());
+            }
         }
+
+        WebhookDispatcher::dispatch('user.created', static fn (): array => [
+            'user' => WebhookPayloads::user(User::getUserByUuid((string) $data['uuid'])),
+            'source' => 'admin',
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
 
         return ApiResponse::success([
             'user_id' => $userId,
@@ -941,6 +954,14 @@ class UsersController
             }
         }
 
+        // external_id has its own rules (text or number, or null to clear); check it before the generic
+        // type checks so create and update answer an invalid value the same way.
+        if (array_key_exists('external_id', $data)) {
+            $externalIdError = self::applyExternalId($data, (string) $user['uuid']);
+            if ($externalIdError !== null) {
+                return $externalIdError;
+            }
+        }
         // Validation rules (only for fields being updated)
         $lengthRules = [
             'username' => [3, 32],
@@ -1050,12 +1071,23 @@ class UsersController
             return ApiResponse::error('No data to update', 'NO_DATA', 400);
         }
 
-        $updated = User::updateUser($user['uuid'], $data);
+        $updateError = null;
+        $updated = User::updateUser($user['uuid'], $data, $updateError);
         if (!$updated) {
+            $conflict = self::externalIdConflict($data, (string) $user['uuid'], $updateError);
+            if ($conflict !== null) {
+                return $conflict;
+            }
+
             return ApiResponse::error('Failed to update user', 'FAILED_TO_UPDATE_USER', 500, [
                 'error' => $updated,
 
             ]);
+        }
+
+        // A new password or a suspension also ends the user's open console and SFTP sessions.
+        if (isset($data['remember_token']) || $becameBanned) {
+            UserServerAccessRevoker::revokeEverywhere($user);
         }
 
         // Emit event
@@ -1070,6 +1102,12 @@ class UsersController
                 ]
             );
         }
+
+        WebhookDispatcher::dispatch('user.updated', static fn (): array => [
+            'user' => WebhookPayloads::user(User::getUserByUuid((string) $user['uuid']) ?? $user),
+            'changed' => WebhookPayloads::changedKeys($data),
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
 
         if ($becameBanned) {
             $abuseipdbReport = AbuseIPDBBanReporter::maybeReport($user, $banRequestBody, $banReasonForEmail);
@@ -1815,6 +1853,88 @@ class UsersController
         ], 'Email queued successfully', 200);
     }
 
+    #[OA\Get(
+        path: '/api/admin/users/{uuid}/mails/{id}',
+        summary: 'Get one mail sent to a user',
+        description: 'Returns one mail from the user mail history, including its HTML body.',
+        tags: ['Admin - Users'],
+        parameters: [
+            new OA\Parameter(name: 'uuid', in: 'path', description: 'User UUID', required: true, schema: new OA\Schema(type: 'string', format: 'uuid')),
+            new OA\Parameter(name: 'id', in: 'path', description: 'Mail list entry ID', required: true, schema: new OA\Schema(type: 'integer', minimum: 1)),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Mail retrieved successfully'),
+            new OA\Response(response: 400, description: 'Bad request'),
+            new OA\Response(response: 401, description: 'Unauthorized'),
+            new OA\Response(response: 403, description: 'Forbidden - Insufficient permissions'),
+            new OA\Response(response: 404, description: 'User or mail not found'),
+        ]
+    )]
+    public function showMail(Request $request, string $uuid, int $mailId): Response
+    {
+        if (!preg_match('/^[a-f0-9\-]{36}$/i', $uuid)) {
+            return ApiResponse::error('Invalid UUID format', 'INVALID_UUID', 400);
+        }
+        if ($mailId <= 0) {
+            return ApiResponse::error('Invalid mail ID', 'INVALID_MAIL_ID', 400);
+        }
+
+        $user = User::getUserByUuid($uuid);
+        if (!$user) {
+            return ApiResponse::error('User not found', 'USER_NOT_FOUND', 404);
+        }
+
+        $mailListEntry = MailList::getById($mailId);
+        if (!$mailListEntry || ($mailListEntry['user_uuid'] ?? '') !== $user['uuid']) {
+            return ApiResponse::error('Mail not found', 'MAIL_NOT_FOUND', 404);
+        }
+
+        $queueEntry = MailQueue::getById((int) ($mailListEntry['queue_id'] ?? 0));
+        if (!$queueEntry) {
+            return ApiResponse::error('Mail not found', 'MAIL_NOT_FOUND', 404);
+        }
+
+        $queueEntry = MailQueue::redactOneTimeCode($queueEntry);
+
+        return ApiResponse::success([
+            'mail' => [
+                'id' => $mailId,
+                'subject' => (string) ($queueEntry['subject'] ?? ''),
+                'status' => (string) ($queueEntry['status'] ?? ''),
+                'created_at' => $queueEntry['created_at'] ?? null,
+                'body' => (string) ($queueEntry['body'] ?? ''),
+            ],
+        ], 'Mail fetched successfully', 200);
+    }
+
+    /**
+     * Mail history for the user detail views: subject, status and date only.
+     * The body of one mail is loaded on demand with showMail().
+     *
+     * @return array<int, array{id: int, subject: string, status: string, created_at: mixed}>
+     */
+    public static function mailSummaries(string $userUuid): array
+    {
+        $mailList = MailList::getByUserUuid($userUuid);
+        $mailQueues = MailQueue::getByIds(array_column($mailList, 'queue_id'));
+        $mails = [];
+        foreach ($mailList as $mailListEntry) {
+            $queueId = (int) ($mailListEntry['queue_id'] ?? 0);
+            if (!isset($mailQueues[$queueId])) {
+                continue;
+            }
+            $queueEntry = $mailQueues[$queueId];
+            $mails[] = [
+                'id' => (int) $mailListEntry['id'],
+                'subject' => (string) ($queueEntry['subject'] ?? ''),
+                'status' => (string) ($queueEntry['status'] ?? ''),
+                'created_at' => $queueEntry['created_at'] ?? null,
+            ];
+        }
+
+        return $mails;
+    }
+
     #[OA\Post(
         path: '/api/admin/users/{uuid}/mails/{id}/resend',
         summary: 'Resend a failed user email',
@@ -2024,6 +2144,8 @@ class UsersController
             return ApiResponse::error('Failed to ban user', 'FAILED_TO_BAN_USER', 500);
         }
 
+        UserServerAccessRevoker::revokeEverywhere($user);
+
         $abuseipdbReport = AbuseIPDBBanReporter::maybeReport($user, $body, $parsed['reason']);
 
         foreach (WebSpace::listByOwnerId((int) $user['id']) as $space) {
@@ -2049,6 +2171,13 @@ class UsersController
                 ]
             );
         }
+
+        WebhookDispatcher::dispatch('user.updated', static fn (): array => [
+            'user' => WebhookPayloads::user(User::getUserByUuid((string) $user['uuid']) ?? $user),
+            'changed' => ['banned', 'ban_reason'],
+            'reason' => $parsed['reason'],
+            'actor' => WebhookPayloads::actor($staffUser),
+        ]);
 
         $config = $app->getConfig();
         AccountBanned::send([
@@ -2136,6 +2265,12 @@ class UsersController
             );
         }
 
+        WebhookDispatcher::dispatch('user.updated', static fn (): array => [
+            'user' => WebhookPayloads::user(User::getUserByUuid((string) $user['uuid']) ?? $user),
+            'changed' => ['banned', 'ban_reason'],
+            'actor' => WebhookPayloads::actor($request->attributes->get('user')),
+        ]);
+
         $config = $app->getConfig();
         AccountUnBanned::send([
             'email' => $user['email'],
@@ -2175,5 +2310,51 @@ class UsersController
             }
             WebSpace::updateStatus($spaceUuid, 'installed');
         }
+    }
+
+    /**
+     * Validate and normalise `external_id` in a create/update payload (null or "" clears it).
+     * Returns an error response, or null when $data is ready to be saved.
+     */
+    private static function applyExternalId(array &$data, ?string $currentUserUuid): ?Response
+    {
+        $check = ExternalId::normalize($data['external_id']);
+        if (!$check['ok']) {
+            return ApiResponse::error(ExternalId::invalidMessage(), 'INVALID_EXTERNAL_ID', 400);
+        }
+        $data['external_id'] = $check['value'];
+        if ($check['value'] === null) {
+            return null;
+        }
+        $existing = User::getUserByExternalId($check['value']);
+        if ($existing && (string) $existing['uuid'] !== $currentUserUuid) {
+            return ApiResponse::error('Another user already uses this external_id', 'EXTERNAL_ID_IN_USE', 409, [
+                'uuid' => (string) $existing['uuid'],
+            ]);
+        }
+
+        return null;
+    }
+
+    /**
+     * After a failed write: answer 409 when the external_id was taken in the meantime (another request
+     * claimed it between the check in applyExternalId() and the write, and the unique index refused it).
+     */
+    private static function externalIdConflict(array $data, ?string $currentUserUuid, ?\PDOException $error): ?Response
+    {
+        if (!isset($data['external_id']) || $data['external_id'] === '') {
+            return null;
+        }
+        $holder = User::getUserByExternalId((string) $data['external_id']);
+        if ($holder && (string) $holder['uuid'] !== $currentUserUuid) {
+            return ApiResponse::error('Another user already uses this external_id', 'EXTERNAL_ID_IN_USE', 409, [
+                'uuid' => (string) $holder['uuid'],
+            ]);
+        }
+        if ($error !== null && (int) ($error->errorInfo[1] ?? 0) === 1062 && str_contains($error->getMessage(), 'external_id')) {
+            return ApiResponse::error('Another user already uses this external_id', 'EXTERNAL_ID_IN_USE', 409);
+        }
+
+        return null;
     }
 }

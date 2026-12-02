@@ -27,11 +27,13 @@ use App\Chat\Database;
 use App\Chat\VmInstance;
 use App\Chat\VmTemplate;
 use App\Chat\VmInstanceIp;
+use App\Helpers\ExternalId;
 use App\Helpers\TimeHelper;
 use App\Helpers\ApiResponse;
 use OpenApi\Attributes as OA;
 use App\Chat\VmInstanceBackup;
 use App\Config\ConfigInterface;
+use App\Helpers\ExternalIdLock;
 use App\Chat\VmInstanceActivity;
 use App\Helpers\FeatherTailClient;
 use App\Mail\templates\VmSuspended;
@@ -42,7 +44,9 @@ use App\CloudFlare\CloudFlareRealIP;
 use App\Mail\templates\VmUnsuspended;
 use App\Helpers\ModerationReasonHelper;
 use App\Plugins\Events\Events\VdsEvent;
+use App\Services\Webhooks\WebhookPayloads;
 use App\Services\Backup\BackupFifoEviction;
+use App\Services\Webhooks\WebhookDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -212,6 +216,33 @@ class VmInstancesController
         $data = json_decode($request->getContent(), true);
         if (!is_array($data)) {
             return ApiResponse::error('Invalid JSON body', 'INVALID_JSON', 400);
+        }
+
+        // Billing systems retry orders; refuse a second VM for the same external ID.
+        $externalIdCheck = ExternalId::normalize($data['external_id'] ?? null);
+        if (!$externalIdCheck['ok']) {
+            return ApiResponse::error(ExternalId::invalidMessage(), 'INVALID_EXTERNAL_ID', 400);
+        }
+        $externalId = $externalIdCheck['value'];
+        if ($externalId !== null) {
+            // Held until this request returns, so the checks below and the task insert
+            // cannot interleave with a retried order for the same ID.
+            $externalIdLock = ExternalIdLock::acquire('vm', $externalId);
+            if ($externalIdLock === null) {
+                return ApiResponse::error(ExternalId::lockedMessage(), 'EXTERNAL_ID_LOCKED', 409);
+            }
+            $existing = VmInstance::getByExternalId($externalId);
+            if ($existing) {
+                return ApiResponse::error('A VM instance with this external_id already exists', 'EXTERNAL_ID_IN_USE', 409, [
+                    'instance_id' => (int) $existing['id'],
+                ]);
+            }
+            $pending = VmTask::getActiveCreateByExternalId($externalId);
+            if ($pending) {
+                return ApiResponse::error('A VM instance with this external_id is already being created', 'CREATION_IN_PROGRESS', 409, [
+                    'creation_id' => (string) $pending['task_id'],
+                ]);
+            }
         }
 
         $vmNodeId = isset($data['vm_node_id']) ? (int) $data['vm_node_id'] : 0;
@@ -557,6 +588,7 @@ class VmInstancesController
             'ci_password' => $ciPasswordInput,
             'managed_guest_access' => $manageGuestAccess,
             'managed_guest_username' => $managedGuestUsername,
+            'external_id' => $externalId,
             'current_step' => 'initial',
         ];
 
@@ -715,6 +747,43 @@ class VmInstancesController
         );
     }
 
+    #[OA\Get(
+        path: '/api/admin/vm-instances/external/{externalId}',
+        summary: 'Get VM instance by external ID',
+        description: 'Find the VM instance a billing system created with this external_id. While the VM is still being created the response is 404 with the creation_id to poll.',
+        tags: ['Admin - VM Instances'],
+        parameters: [
+            new OA\Parameter(name: 'externalId', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'VM instance retrieved successfully'),
+            new OA\Response(response: 400, description: 'Invalid external ID'),
+            new OA\Response(response: 404, description: 'Not found (data.creation_id is set while a create task is still queued or running)'),
+        ]
+    )]
+    public function showByExternalId(Request $request, string $externalId): Response
+    {
+        $externalId = trim($externalId);
+        if (!ExternalId::isValid($externalId)) {
+            return ApiResponse::error(ExternalId::invalidMessage(), 'INVALID_EXTERNAL_ID', 400);
+        }
+
+        $instance = VmInstance::getByExternalId($externalId);
+        if ($instance) {
+            return $this->show($request, (int) $instance['id']);
+        }
+
+        $pending = VmTask::getActiveCreateByExternalId($externalId);
+        if ($pending) {
+            return ApiResponse::error('VM instance is still being created', 'CREATION_IN_PROGRESS', 404, [
+                'creation_id' => (string) $pending['task_id'],
+                'status' => (string) $pending['status'],
+            ]);
+        }
+
+        return ApiResponse::error('VM instance not found', 'VM_INSTANCE_NOT_FOUND', 404);
+    }
+
     #[OA\Patch(
         path: '/api/admin/vm-instances/{id}',
         summary: 'Update VM instance',
@@ -756,6 +825,35 @@ class VmInstancesController
         $data = json_decode($request->getContent(), true);
         if (!is_array($data)) {
             return ApiResponse::error('Invalid JSON body', 'INVALID_JSON', 400);
+        }
+
+        // external_id is checked here and written once the whole payload is valid.
+        $hasExternalId = array_key_exists('external_id', $data);
+        $newExternalId = null;
+        if ($hasExternalId) {
+            $externalIdCheck = ExternalId::normalize($data['external_id']);
+            if (!$externalIdCheck['ok']) {
+                return ApiResponse::error(ExternalId::invalidMessage(), 'INVALID_EXTERNAL_ID', 400);
+            }
+            $newExternalId = $externalIdCheck['value'];
+            if ($newExternalId !== null) {
+                $holder = VmInstance::getByExternalId($newExternalId);
+                if ($holder && (int) $holder['id'] !== $id) {
+                    return ApiResponse::error('Another VM instance already uses this external_id', 'EXTERNAL_ID_IN_USE', 409, [
+                        'instance_id' => (int) $holder['id'],
+                    ]);
+                }
+            }
+            unset($data['external_id']);
+            if ($data === []) {
+                $claim = $this->claimExternalId($id, $newExternalId);
+                if ($claim !== null) {
+                    return $claim;
+                }
+                $instance = VmInstance::getById($id) ?? $instance;
+
+                return ApiResponse::success(['instance' => $instance], 'VM instance updated successfully', 200);
+            }
         }
 
         if (isset($data['backup_limit'])) {
@@ -811,6 +909,13 @@ class VmInstancesController
             && (!is_numeric($data['bandwidth_limit_gb']) || (int) $data['bandwidth_limit_gb'] < 0 || (int) $data['bandwidth_limit_gb'] > 10000000)
         ) {
             return ApiResponse::error('bandwidth_limit_gb must be empty (default), 0 (unlimited) or a positive number of GB', 'INVALID_BANDWIDTH_LIMIT', 400);
+        }
+
+        if ($hasExternalId) {
+            $claim = $this->claimExternalId($id, $newExternalId);
+            if ($claim !== null) {
+                return $claim;
+            }
         }
 
         $dbKeys = ['hostname', 'notes', 'user_uuid', 'vm_ip_id', 'backup_limit', 'backup_retention_mode', 'snapshot_limit', 'iso_mode', 'bandwidth_limit_gb', 'expires_at'];
@@ -960,7 +1065,7 @@ class VmInstancesController
                 } elseif ($cores !== null) {
                     $config['cores'] = $cores;
                     $dbUpdate['cores'] = $cores;
-                    $dbUpdate['cpus'] = $cores;
+                    $dbUpdate['cpus'] = 1;
                 }
                 if ($ip) {
                     $cidr = isset($ip['cidr']) && $ip['cidr'] !== null ? (int) $ip['cidr'] : 24;
@@ -1109,8 +1214,12 @@ class VmInstancesController
             } elseif ($vmType === 'lxc') {
                 if ($cpus !== null && $cores !== null) {
                     $config['cores'] = $cpus * $cores;
+                    $dbUpdate['cpus'] = $cpus;
+                    $dbUpdate['cores'] = $cores;
                 } elseif ($cores !== null) {
                     $config['cores'] = $cores;
+                    $dbUpdate['cores'] = $cores;
+                    $dbUpdate['cpus'] = 1;
                 }
             }
 
@@ -1119,6 +1228,23 @@ class VmInstancesController
                 if (!$res['ok']) {
                     return ApiResponse::error('Proxmox config update failed: ' . ($res['error'] ?? 'unknown'), 'PROXMOX_UPDATE_FAILED', 503);
                 }
+            }
+
+            // Keep the stored resources in line with what was applied on Proxmox
+            // (capacity views, reinstall and billing modules read them from the row).
+            $resourceUpdate = array_intersect_key($dbUpdate, array_flip(['memory', 'cpus', 'cores', 'on_boot']));
+            if (!empty($resourceUpdate)) {
+                if (!VmInstance::update($id, $resourceUpdate)) {
+                    App::getInstance(true)->getLogger()->error('VM instance ' . $id . ': Proxmox config applied but saving ' . json_encode($resourceUpdate) . ' failed');
+
+                    return ApiResponse::error(
+                        'The change was applied on Proxmox but could not be saved on the instance. Send the same values again to save them.',
+                        'UPDATE_FAILED',
+                        500,
+                        ['applied' => $resourceUpdate]
+                    );
+                }
+                $instance = VmInstance::getById($id) ?? $instance;
             }
 
             if ($networks !== null) {
@@ -1490,7 +1616,34 @@ class VmInstancesController
             }
         }
 
-        return ApiResponse::success(['message' => 'Disk resized'], 'Disk resized successfully', 200);
+        // Record the new size of the main disk so disk_gb matches the VM.
+        // Prefer the size Proxmox reports; if the config cannot be read, work it out from the request
+        // (the resize already succeeded, so it must not be repeated to fix the stored size).
+        $currentGb = (int) ($instance['disk_gb'] ?? 0);
+        $newGb = null;
+        $cfgAfter = $client->getVmConfig($node, (int) $instance['vmid'], $vmType);
+        if ($cfgAfter['ok'] && is_array($cfgAfter['config'] ?? null)) {
+            $cfg = (array) $cfgAfter['config'];
+            if ($disk === VmInstanceUtil::primaryDiskKey($cfg, $vmType)) {
+                $newGb = VmInstanceUtil::diskSizeGbFromSpec((string) ($cfg[$disk] ?? ''));
+            }
+        } elseif ($disk === ($vmType === 'lxc' ? 'rootfs' : 'scsi0')) {
+            $newGb = VmInstanceUtil::diskSizeGbAfterResize($size, $currentGb);
+        }
+        if ($newGb !== null && $newGb > 0 && $newGb !== $currentGb) {
+            if (!VmInstance::update($id, ['disk_gb' => $newGb])) {
+                App::getInstance(true)->getLogger()->error('VM instance ' . $id . ': disk resized to ' . $newGb . ' GB on Proxmox but saving disk_gb failed');
+
+                return ApiResponse::error(
+                    'The disk was resized on Proxmox but its new size could not be saved on the instance.',
+                    'UPDATE_FAILED',
+                    500,
+                    ['disk_gb' => $newGb]
+                );
+            }
+        }
+
+        return ApiResponse::success(['message' => 'Disk resized', 'disk_gb' => $newGb ?? $currentGb], 'Disk resized successfully', 200);
     }
 
     #[OA\Post(
@@ -2767,6 +2920,11 @@ class VmInstancesController
             'vmid' => (int) ($instance['vmid'] ?? 0),
             'context' => ['source' => 'admin'],
         ]);
+        WebhookDispatcher::dispatch('vds.suspended', static fn (): array => [
+            'vds' => WebhookPayloads::vds(VmInstance::getById($id) ?? $instance),
+            'source' => 'admin',
+            'actor' => WebhookPayloads::actor($admin),
+        ]);
 
         if ($user) {
             try {
@@ -2863,6 +3021,11 @@ class VmInstancesController
             'vmid' => (int) ($instance['vmid'] ?? 0),
             'context' => ['source' => 'admin'],
         ]);
+        WebhookDispatcher::dispatch('vds.unsuspended', static fn (): array => [
+            'vds' => WebhookPayloads::vds(VmInstance::getById($id) ?? $instance),
+            'source' => 'admin',
+            'actor' => WebhookPayloads::actor($admin),
+        ]);
 
         if ($user) {
             try {
@@ -2927,6 +3090,11 @@ class VmInstancesController
                 'vmid' => (int) ($instance['vmid'] ?? 0),
                 'context' => ['source' => 'admin', 'reason' => 'node_gone'],
             ]);
+            WebhookDispatcher::dispatch('vds.deleted', static fn (): array => [
+                'vds' => WebhookPayloads::vds($instance),
+                'reason' => 'node_gone',
+                'actor' => WebhookPayloads::actor($admin),
+            ]);
 
             return ApiResponse::success([], 'VM instance deleted', 200);
         }
@@ -2948,6 +3116,11 @@ class VmInstancesController
                 'vds_id' => $id,
                 'vmid' => (int) ($instance['vmid'] ?? 0),
                 'context' => ['source' => 'admin', 'reason' => 'proxmox_unreachable'],
+            ]);
+            WebhookDispatcher::dispatch('vds.deleted', static fn (): array => [
+                'vds' => WebhookPayloads::vds($instance),
+                'reason' => 'proxmox_unreachable',
+                'actor' => WebhookPayloads::actor($admin),
             ]);
 
             return ApiResponse::success([], 'VM instance deleted from panel', 200);
@@ -2991,6 +3164,11 @@ class VmInstancesController
             'vds_id' => $id,
             'vmid' => $vmid,
             'context' => ['source' => 'admin', 'task_id' => $taskId, 'queued' => true],
+        ]);
+        WebhookDispatcher::dispatch('vds.deleted', static fn (): array => [
+            'vds' => WebhookPayloads::vds($instance),
+            'queued' => true,
+            'actor' => WebhookPayloads::actor($admin),
         ]);
 
         return ApiResponse::success(['task_id' => $taskId], 'VM deletion task added to queue', 202);
@@ -3040,6 +3218,11 @@ class VmInstancesController
             'vds_id' => $id,
             'vmid' => (int) ($instance['vmid'] ?? 0),
             'context' => ['source' => 'admin', 'reason' => 'hard_delete', 'hard_delete' => true],
+        ]);
+        WebhookDispatcher::dispatch('vds.deleted', static fn (): array => [
+            'vds' => WebhookPayloads::vds($instance),
+            'hard_delete' => true,
+            'actor' => WebhookPayloads::actor($admin),
         ]);
 
         return ApiResponse::success([], 'VM instance hard deleted successfully (database only - Proxmox was not contacted)', 200);
@@ -3126,5 +3309,48 @@ class VmInstancesController
         if (isset($eventManager) && $eventManager !== null) {
             $eventManager->emit($eventName, $payload);
         }
+    }
+
+    /**
+     * Set (or clear) an instance's external_id under the same lock create uses, so it
+     * cannot collide with another instance or with a VDS still being created.
+     * Returns an error response, or null on success.
+     */
+    private function claimExternalId(int $id, ?string $externalId): ?Response
+    {
+        if ($externalId === null) {
+            return VmInstance::setExternalId($id, null) ? null : ApiResponse::error('Failed to update external_id', 'UPDATE_FAILED', 500);
+        }
+        $lock = ExternalIdLock::acquire('vm', $externalId);
+        if ($lock === null) {
+            return ApiResponse::error(ExternalId::lockedMessage(), 'EXTERNAL_ID_LOCKED', 409);
+        }
+        $holder = VmInstance::getByExternalId($externalId);
+        if ($holder && (int) $holder['id'] !== $id) {
+            return ApiResponse::error('Another VM instance already uses this external_id', 'EXTERNAL_ID_IN_USE', 409, [
+                'instance_id' => (int) $holder['id'],
+            ]);
+        }
+        $pending = VmTask::getActiveCreateByExternalId($externalId);
+        if ($pending) {
+            return ApiResponse::error('A VM instance with this external_id is already being created', 'CREATION_IN_PROGRESS', 409, [
+                'creation_id' => (string) $pending['task_id'],
+            ]);
+        }
+        try {
+            $ok = VmInstance::setExternalId($id, $externalId);
+        } catch (\PDOException $e) {
+            if (!ExternalId::isDuplicateKey($e)) {
+                throw $e;
+            }
+            $holder = VmInstance::getByExternalId($externalId);
+
+            return ApiResponse::error('Another VM instance already uses this external_id', 'EXTERNAL_ID_IN_USE', 409, [
+                'instance_id' => $holder ? (int) $holder['id'] : null,
+            ]);
+        }
+        $lock->release();
+
+        return $ok ? null : ApiResponse::error('Failed to update external_id', 'UPDATE_FAILED', 500);
     }
 }

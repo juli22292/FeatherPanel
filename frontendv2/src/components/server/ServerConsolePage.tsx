@@ -50,6 +50,7 @@ import { useServerResourceHistory } from '@/lib/resource-history';
 import { ResourceTrendStrip } from '@/components/dashboard/ResourceTrends';
 import { ServerResourceGraphs } from '@/components/server/ServerResourceGraphs';
 import { ServerCrashCard } from '@/components/server/ServerCrashCard';
+import { emitServerPowerResult, POWER_OPTIMISTIC_STATUS, runServerPowerHooks } from '@/lib/server-power';
 
 interface WingsStats {
     uptime?: number;
@@ -141,7 +142,9 @@ export default function ServerConsolePage() {
     const [cpuData, setCpuData] = useState<Array<{ timestamp: number; value: number }>>([]);
     const [memoryData, setMemoryData] = useState<Array<{ timestamp: number; value: number }>>([]);
     const [diskData, setDiskData] = useState<Array<{ timestamp: number; value: number }>>([]);
-    const [networkData, setNetworkData] = useState<Array<{ timestamp: number; value: number }>>([]);
+    const [networkData, setNetworkData] = useState<Array<{ timestamp: number; value: number; rx: number; tx: number }>>(
+        [],
+    );
     const [diskIoData, setDiskIoData] = useState<Array<{ timestamp: number; value: number }>>([]);
     const maxDataPoints = 60;
 
@@ -405,9 +408,20 @@ export default function ServerConsolePage() {
                         setCurrentNetworkRx(smoothNetworkRef.current.rx);
                         setCurrentNetworkTx(smoothNetworkRef.current.tx);
 
-                        const totalRate = smoothNetworkRef.current.rx + smoothNetworkRef.current.tx;
+                        // Snapshot once so value, rx and tx of a point always match, even if another
+                        // stats tick updates the ref before React runs the updater.
+                        const { rx, tx } = smoothNetworkRef.current;
+                        const totalRate = rx + tx;
                         setNetworkData((prev) => {
-                            const newData = [...prev, { timestamp, value: totalRate }];
+                            const newData = [
+                                ...prev,
+                                {
+                                    timestamp,
+                                    value: totalRate,
+                                    rx,
+                                    tx,
+                                },
+                            ];
                             return newData.slice(-maxDataPoints);
                         });
                     }
@@ -512,7 +526,21 @@ export default function ServerConsolePage() {
             requestStats();
         }, 5000);
 
-        return () => clearInterval(interval);
+        // Browsers throttle timers in background tabs; ask once more as soon as the tab is
+        // visible again so the charts do not stay frozen after switching back.
+        const requestOnVisible = () => {
+            if (document.visibilityState === 'visible') {
+                requestStats();
+            }
+        };
+        document.addEventListener('visibilitychange', requestOnVisible);
+        window.addEventListener('focus', requestOnVisible);
+
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', requestOnVisible);
+            window.removeEventListener('focus', requestOnVisible);
+        };
     }, [connectionStatus, requestStats, requestLogs]);
 
     // Allow log history re-fetch after a full reconnect (token refresh / drop)
@@ -529,7 +557,7 @@ export default function ServerConsolePage() {
                 setCpuData([{ timestamp, value: 0 }]);
                 setMemoryData([{ timestamp, value: 0 }]);
                 setDiskData([{ timestamp, value: 0 }]);
-                setNetworkData([{ timestamp, value: 0 }]);
+                setNetworkData([{ timestamp, value: 0, rx: 0, tx: 0 }]);
                 setDiskIoData([{ timestamp, value: 0 }]);
             }, 0);
             return () => clearTimeout(timer);
@@ -543,46 +571,15 @@ export default function ServerConsolePage() {
                 return;
             }
 
-            const { pluginActionHooks } = await import('@/lib/plugin-sdk/action-hooks');
-            const { pluginEventBus } = await import('@/lib/plugin-sdk/event-bus');
-            const { FP_ACTIONS, FP_EVENTS } = await import('@/lib/plugin-sdk/ids');
-
-            const hookCtx = await pluginActionHooks.run(FP_ACTIONS.SERVER_POWER, {
-                action,
+            const finalAction = await runServerPowerHooks(action, {
                 uuid: serverUuid,
                 uuidShort: server?.uuidShort ?? null,
+                killMessage: t('ui.components.server.serverConsolePage.killServer'),
             });
-            if (hookCtx.cancelled) {
-                pluginEventBus.emit(FP_EVENTS.SERVER_POWER_RESULT, {
-                    uuid: serverUuid,
-                    action,
-                    ok: false,
-                    cancelled: true,
-                    reason: hookCtx.cancelReason,
-                });
-                return;
-            }
-            const finalAction = (hookCtx.action as typeof action) || action;
+            if (!finalAction) return;
 
-            if (finalAction === 'kill') {
-                const confirmCtx = await pluginActionHooks.run(FP_ACTIONS.UI_CONFIRM, {
-                    kind: 'server-kill',
-                    uuid: serverUuid,
-                    message: t('ui.components.server.serverConsolePage.killServer'),
-                });
-                if (confirmCtx.cancelled) {
-                    return;
-                }
-            }
-
-            const optimisticStatus: Record<'start' | 'stop' | 'restart' | 'kill', string> = {
-                start: 'starting',
-                stop: 'stopping',
-                restart: 'stopping',
-                kill: 'stopping',
-            };
-            setServerStatus(optimisticStatus[finalAction]);
-            setLiveStatus(optimisticStatus[finalAction]);
+            setServerStatus(POWER_OPTIMISTIC_STATUS[finalAction]);
+            setLiveStatus(POWER_OPTIMISTIC_STATUS[finalAction]);
 
             return new Promise<void>((resolve) => {
                 if (pendingActionResolveRef.current) {
@@ -590,21 +587,8 @@ export default function ServerConsolePage() {
                 }
                 pendingActionResolveRef.current = resolve;
                 void sendPowerAction(finalAction)
-                    .then(() => {
-                        pluginEventBus.emit(FP_EVENTS.SERVER_POWER_RESULT, {
-                            uuid: serverUuid,
-                            action: finalAction,
-                            ok: true,
-                        });
-                    })
-                    .catch((err: unknown) => {
-                        pluginEventBus.emit(FP_EVENTS.SERVER_POWER_RESULT, {
-                            uuid: serverUuid,
-                            action: finalAction,
-                            ok: false,
-                            error: err instanceof Error ? err.message : String(err),
-                        });
-                    })
+                    .then(() => emitServerPowerResult(serverUuid, finalAction))
+                    .catch((err: unknown) => emitServerPowerResult(serverUuid, finalAction, err ?? 'error'))
                     .finally(() => {
                         if (pendingActionResolveRef.current === resolve) {
                             pendingActionResolveRef.current();

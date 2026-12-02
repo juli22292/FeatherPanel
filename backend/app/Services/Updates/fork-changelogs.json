@@ -1,4 +1,14 @@
 {
+  "1.5.7.3": {
+    "version": "1.5.7.3",
+    "published_at": "2026-12-02",
+    "channel": "stable",
+    "notes": {
+      "en": "- Merge FeatherPanel v1.5.6 with Plugin Builder, reusable mail components, WebSpace AI, admin webhooks, and status, file editor, VDS, and scheduling fixes.\n- Keep approval before WebSpace AI changes and preserve existing chat history, templates, and delivery diagnostics.",
+      "de": "- Übernimmt FeatherPanel v1.5.6 mit Plugin Builder, wiederverwendbaren Mail-Bausteinen, WebSpace-KI, Admin-Webhooks und Fehlerbehebungen für Status, Datei-Editor, VDS und Zeitpläne.\n- WebSpace-KI-Aktionen brauchen eine Freigabe. Bestehende Chatverläufe, Mailvorlagen und das Versandprotokoll bleiben verfügbar."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.5.7.3"
+  },
   "1.5.7.2": {
     "version": "1.5.7.2",
     "published_at": "2026-11-29",

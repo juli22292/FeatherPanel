@@ -16,6 +16,9 @@
  */
 
 use App\Plugins\PluginManager;
+use App\Plugins\ObsoleteAddons;
+use App\Plugins\PluginIsolation;
+use App\Plugins\PluginMigrations;
 
 define('APP_STARTUP', microtime(true));
 define('APP_START', microtime(true));
@@ -33,7 +36,7 @@ define('SYSTEM_OS_NAME', gethostname() . '/' . PHP_OS_FAMILY);
 define('SYSTEM_KERNEL_NAME', php_uname('s'));
 define('TELEMETRY', true);
 define('REQUEST_ID', uniqid());
-define('APP_VERSION', 'v1.5.7.2');
+define('APP_VERSION', 'v1.5.7.3');
 define('APP_UPSTREAM', 'stable');
 
 if (APP_DEBUG) {
@@ -50,6 +53,8 @@ require __DIR__ . '/../packages/autoload.php';
 
 use App\Cli\App;
 use App\App as NormalApp;
+
+PluginIsolation::register();
 
 $pluginManager = new PluginManager();
 $app = new NormalApp(false, true);
@@ -82,16 +87,32 @@ foreach (glob(__DIR__ . '/php/*.php') as $file) {
         } else {
             App::sendOutputWithNewLine('&7Class &d' . $className . '&7 not found');
         }
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         App::sendOutputWithNewLine('&7Error running &d' . $className . '&7: &c' . $e->getMessage());
     }
 }
 
+// Apply pending addon migrations before addon cron jobs.
+try {
+    $migrationResult = PluginMigrations::runAllPending();
+    if ($migrationResult['executed'] > 0 || $migrationResult['failed'] > 0) {
+        App::sendOutputWithNewLine('&7Plugin migrations: executed ' . $migrationResult['executed'] . ', failed ' . $migrationResult['failed']);
+    }
+} catch (Throwable $e) {
+    App::sendOutputWithNewLine('&7Plugin migrations failed: &c' . $e->getMessage());
+}
+
 // Run addon cronjobs
-$addonsDir = APP_ADDONS_DIR;
-if (is_dir($addonsDir)) {
+$addonsDir = \App\Plugins\PluginHelper::getPluginsDir();
+if ($addonsDir === '') {
+    $addonsDir = APP_ADDONS_DIR;
+}
+if (is_dir($addonsDir) && !PluginIsolation::isSafeMode()) {
     $plugins = array_diff(scandir($addonsDir), ['.', '..']);
     foreach ($plugins as $plugin) {
+        if (ObsoleteAddons::isObsolete($plugin) || PluginIsolation::shouldSkip($plugin)) {
+            continue;
+        }
         $cronDir = $addonsDir . '/' . $plugin . '/Cron';
         if (!is_dir($cronDir)) {
             continue;
@@ -100,19 +121,35 @@ if (is_dir($addonsDir)) {
         foreach (glob($cronDir . '/*.php') as $file) {
             App::sendOutputWithNewLine('');
             App::sendOutputWithNewLine('|----');
-            require_once $file;
-            $className = 'App\Addons\\' . $plugin . '\Cron\\' . basename($file, '.php');
+            $className = 'App\\Addons\\' . $plugin . '\\Cron\\' . basename($file, '.php');
+            PluginIsolation::includeFile($plugin, $file, 'cron', true);
+            if (PluginIsolation::isQuarantined($plugin)) {
+                App::sendOutputWithNewLine('&7Skipped addon cron &d' . $className . '&7 because the plugin is unavailable.');
+                continue;
+            }
             try {
                 if (class_exists($className)) {
-                    $worker = new $className();
+                    $worker = PluginIsolation::run($plugin, 'cron', static function () use ($className) {
+                        return new $className();
+                    }, null, $className);
+                    if ($worker === null) {
+                        App::sendOutputWithNewLine('&7Skipped addon cron &d' . $className . '&7.');
+                        continue;
+                    }
                     App::sendOutputWithNewLine('&7Running &d' . $className . '&7.');
-                    $worker->run();
+                    PluginIsolation::run($plugin, 'cron', static function () use ($worker) {
+                        $worker->run();
+                    }, null, $className);
                     App::sendOutputWithNewLine('&7Finished running &d' . $className . '&7.');
                 } else {
                     App::sendOutputWithNewLine('&7Class &d' . $className . '&7 not found');
                 }
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 App::sendOutputWithNewLine('&7Error running &d' . $className . '&7: &c' . $e->getMessage());
+                try {
+                    PluginIsolation::fail($plugin, 'cron', $e, $className);
+                } catch (Throwable $ignored) {
+                }
             }
         }
     }
