@@ -328,7 +328,10 @@ test('admin can edit a mail template in the visual builder and see a live previe
     await expect(sheet.locator('iframe').contentFrame().getByText('Ada').first()).toBeVisible();
     await shot(page, '03-mail-templates-preview.png');
 
-    await sheet.getByRole('button', { name: 'HTML', exact: true }).click();
+    await sheet
+        .getByRole('button', { name: 'HTML', exact: true })
+        .and(sheet.locator('button:not([aria-pressed])'))
+        .click();
     await expect(sheet.getByText('HTML', { exact: true }).first()).toBeVisible();
 
     const [saveResponse] = await Promise.all([
