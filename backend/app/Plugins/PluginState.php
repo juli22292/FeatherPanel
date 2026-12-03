@@ -85,6 +85,14 @@ class PluginState
         return $states[$identifier] ?? true;
     }
 
+    /** A fresh installation starts enabled, including a reinstall after removal. */
+    public static function initializeInstallation(string $identifier): void
+    {
+        self::upsert($identifier, true);
+        self::resetCache();
+        PluginIsolation::clearFailures($identifier);
+    }
+
     /**
      * Persist the enabled flag, optionally invoking lifecycle hooks.
      *
@@ -117,8 +125,34 @@ class PluginState
             PluginIsolation::clearFailures($identifier);
         }
 
+        $hookError = null;
         if ($invokeHooks && $previous !== $enabled) {
-            self::invokeLifecycleHook($identifier, $enabled ? 'pluginEnable' : 'pluginDisable');
+            $hookError = self::invokeLifecycleHook($identifier, $enabled ? 'pluginEnable' : 'pluginDisable');
+        }
+        if (!$enabled && $invokeHooks) {
+            PluginIsolation::clearFailures($identifier);
+        }
+
+        if ($enabled && PluginIsolation::isAutoDisabled($identifier)) {
+            $health = PluginHealth::readState($identifier);
+            $reason = $health['autoDisabledReason'] ?? '';
+
+            return ['ok' => false, 'enabled' => false, 'message' => $reason ?: 'Plugin was stopped during activation'];
+        }
+
+        if ($enabled && $hookError !== null) {
+            $message = 'Plugin enable hook failed: ' . $hookError->getMessage();
+            try {
+                self::upsert($identifier, false);
+                self::resetCache();
+            } catch (\Throwable $e) {
+                App::getInstance(true)->getLogger()->error('Failed to restore disabled state for ' . $identifier . ': ' . $e->getMessage());
+
+                return ['ok' => false, 'enabled' => true, 'message' => $message . '. Failed to restore disabled state'];
+            }
+            PluginHealth::record($identifier, 'enable', $hookError->getMessage(), 'pluginEnable');
+
+            return ['ok' => false, 'enabled' => false, 'message' => $message];
         }
 
         try {
@@ -170,18 +204,21 @@ class PluginState
         $insert->execute([':name' => $identifier, ':enabled' => $flag]);
     }
 
-    private static function invokeLifecycleHook(string $identifier, string $method): void
+    private static function invokeLifecycleHook(string $identifier, string $method): ?\Throwable
     {
         try {
             $class = PluginProcessor::resolveEntryClass($identifier);
-            if ($class === null || !method_exists($class, $method)) {
-                return;
+            if ($class !== null && method_exists($class, $method)) {
+                $class::$method();
             }
-            $class::$method();
         } catch (\Throwable $e) {
             App::getInstance(true)->getLogger()->error(
                 'Plugin ' . $identifier . ' ' . $method . ' hook failed: ' . $e->getMessage()
             );
+
+            return $e;
         }
+
+        return null;
     }
 }

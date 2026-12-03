@@ -238,6 +238,7 @@ final class MailTemplateSupport
 
         $id = MailQueue::create([
             'user_uuid' => $uuid,
+            'template_name' => $name,
             'subject' => $subject,
             'body' => $body,
         ]);

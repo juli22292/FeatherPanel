@@ -15419,6 +15419,19 @@
             "duplicate": "Duplicate",
             "reset_default": "Reset to default",
             "all_categories": "All",
+            "template_count": "Mail templates found: {count}",
+            "categories": {
+                "auth": "Sign-in",
+                "account": "Account",
+                "server": "Servers",
+                "vds": "VDS",
+                "webspace": "WebSpaces",
+                "ticket": "Tickets",
+                "security": "Access",
+                "notifications": "Notifications",
+                "system": "System",
+                "custom": "Custom"
+            },
             "unknown_badge": "Unknown placeholders",
             "preview_frame": "Mail template preview",
             "builder": {
@@ -15461,7 +15474,7 @@
                 "html": "HTML",
                 "refresh_preview": "Refresh preview",
                 "custom_html_confirm": "This template is custom HTML. Switch to the visual builder and start from a basic layout? You can reset to the default template later if needed.",
-                "custom_html_warning": "This template is custom HTML, so the visual builder cannot reopen it safely. Keep editing the HTML, or reset the template to the default layout to use the builder.",
+                "custom_html_warning": "This template uses custom HTML. Edit the HTML directly or start a new layout in the visual builder.",
                 "live_preview": "Live preview",
                 "live_preview_help": "Parsed with the same backend used to send mail.",
                 "updating": "Updating…",

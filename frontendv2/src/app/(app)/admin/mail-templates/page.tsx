@@ -58,21 +58,15 @@ import { WidgetRenderer } from '@/components/server/WidgetRenderer';
 import { useFormBaseline } from '@/hooks/useFormBaseline';
 import { useDiscardConfirm } from '@/hooks/useUnsavedChangesGuard';
 
-interface Pagination {
-    total: number;
-    hasNext: boolean;
-    hasPrev: boolean;
-    from: number;
-    to: number;
-}
-
-const FILTERS_KEY = 'featherpanel_admin_mail_templates_filters_v2';
+const FILTERS_KEY = 'featherpanel_admin_mail_templates_filters_v3';
 const FILTERS_DEFAULTS = {
     searchQuery: '',
     category: '',
     page: 1,
-    pageSize: 50,
+    pageSize: 100,
 };
+
+type TestDraft = Pick<MailTemplateRow, 'name' | 'subject' | 'body'>;
 
 const starterBlocks: MailBlock[] = [
     createComponentBlock('default_header'),
@@ -101,19 +95,17 @@ export default function MailTemplatesPage() {
         FILTERS_DEFAULTS,
     );
     const { searchQuery, category, page, pageSize } = filters;
-    const [pagination, setPagination] = useState<Pagination>({
-        total: 0,
-        hasNext: false,
-        hasPrev: false,
-        from: 0,
-        to: 0,
-    });
+    const [total, setTotal] = useState(0);
+    const [listFailed, setListFailed] = useState(false);
     const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
 
     const [deliveryLogOpen, setDeliveryLogOpen] = useState(false);
     const [editorOpen, setEditorOpen] = useState(false);
     const [editorReady, setEditorReady] = useState(false);
-    const [previewOpen, setPreviewOpen] = useState(false);
+    const [templatePreview, setTemplatePreview] = useState<{
+        template: MailTemplateRow;
+        result?: MailPreviewResult;
+    } | null>(null);
     const [massEmailOpen, setMassEmailOpen] = useState(false);
     const [testEmailOpen, setTestEmailOpen] = useState(false);
     const [selectedTemplate, setSelectedTemplate] = useState<MailTemplateRow | null>(null);
@@ -140,43 +132,51 @@ export default function MailTemplatesPage() {
         return () => clearTimeout(timer);
     }, [searchQuery]);
 
-    const totalPages = Math.ceil(pagination.total / pageSize) || 1;
+    const totalPages = Math.ceil(total / pageSize) || 1;
+    const categoryLabel = (id: string, fallback: string) =>
+        t(`admin.mail_templates.categories.${id}`, { defaultValue: fallback });
 
-    const fetchTemplates = useCallback(async () => {
-        setLoading(true);
-        try {
-            const { data } = await axios.get('/api/admin/mail-templates', {
-                params: {
-                    page,
-                    limit: pageSize,
-                    search: debouncedSearchQuery,
-                    category: category || undefined,
-                },
-            });
-            if (data.success) {
-                setTemplates(data.data.templates || []);
-                setCategories(data.data.categories || []);
-                const apiPag = data.data.pagination;
-                setPagination({
-                    total: apiPag.total_records ?? 0,
-                    hasNext: !!apiPag.has_next,
-                    hasPrev: !!apiPag.has_prev,
-                    from: apiPag.from ?? 0,
-                    to: apiPag.to ?? 0,
+    const fetchTemplates = useCallback(
+        async (signal: AbortSignal) => {
+            setLoading(true);
+            setListFailed(false);
+            try {
+                const { data } = await axios.get('/api/admin/mail-templates', {
+                    signal,
+                    params: {
+                        page,
+                        limit: pageSize,
+                        search: debouncedSearchQuery,
+                        category: category || undefined,
+                    },
                 });
-            } else {
-                toast.error(getApiErrorMessageFromPayload(data, t, 'admin.mail_templates.messages.fetch_failed'));
+                if (signal.aborted) return;
+                if (data.success) {
+                    setTemplates(data.data.templates || []);
+                    setCategories(data.data.categories || []);
+                    const { total_records, current_page } = data.data.pagination;
+                    setTotal(total_records ?? 0);
+                    if (typeof current_page === 'number' && current_page !== page) patchFilters({ page: current_page });
+                } else {
+                    setListFailed(true);
+                    toast.error(getApiErrorMessageFromPayload(data, t, 'admin.mail_templates.messages.fetch_failed'));
+                }
+            } catch (error: unknown) {
+                if (signal.aborted) return;
+                setListFailed(true);
+                toast.error(getApiErrorMessage(error, t, 'admin.mail_templates.messages.fetch_failed'));
+            } finally {
+                if (!signal.aborted) setLoading(false);
             }
-        } catch (error: unknown) {
-            toast.error(getApiErrorMessage(error, t, 'admin.mail_templates.messages.fetch_failed'));
-        } finally {
-            setLoading(false);
-        }
-    }, [category, debouncedSearchQuery, page, pageSize, t]);
+        },
+        [category, debouncedSearchQuery, page, pageSize, patchFilters, t],
+    );
 
     useEffect(() => {
         if (!hydrated) return;
-        void fetchTemplates();
+        const request = new AbortController();
+        void fetchTemplates(request.signal);
+        return () => request.abort();
     }, [fetchTemplates, hydrated, refreshKey]);
 
     const fetchComponents = useCallback(async () => {
@@ -292,10 +292,11 @@ export default function MailTemplatesPage() {
 
     const openEdit = async (template: MailTemplateRow) => {
         const loaded = { name: template.name, subject: template.subject, body: template.body };
-        previewRequestId.current += 1;
+        const requestId = ++previewRequestId.current;
         setSelectedTemplate(template);
         setFormData(loaded);
         setPreview(null);
+        setPreviewLoading(false);
         setEditorReady(false);
         setEditorOpen(true);
         try {
@@ -305,6 +306,7 @@ export default function MailTemplatesPage() {
                 subject: template.subject,
                 body: template.body,
             });
+            if (requestId !== previewRequestId.current) return;
             setPreview(result);
             if (result.builder_supported && result.blocks && result.blocks.length > 0) {
                 const nextBlocks = ensureBlockIds(result.blocks);
@@ -317,17 +319,17 @@ export default function MailTemplatesPage() {
                 commitTemplateForm({ ...loaded, mode: 'html', blocks: [] });
             }
         } catch {
+            if (requestId !== previewRequestId.current) return;
             setBlocks([]);
             setMode('html');
             commitTemplateForm({ ...loaded, mode: 'html', blocks: [] });
         } finally {
-            setEditorReady(true);
+            if (requestId === previewRequestId.current) setEditorReady(true);
         }
     };
 
     const openPreview = async (template: MailTemplateRow) => {
-        setSelectedTemplate(template);
-        setPreviewOpen(true);
+        setTemplatePreview({ template });
         try {
             const result = await fetchMailPreview({
                 name: template.name,
@@ -335,7 +337,7 @@ export default function MailTemplatesPage() {
                 subject: template.subject,
                 body: template.body,
             });
-            setPreview(result);
+            setTemplatePreview((current) => (current?.template === template ? { template, result } : current));
         } catch (error: unknown) {
             toast.error(getApiErrorMessage(error, t, 'admin.mail_templates.messages.preview_failed'));
         }
@@ -422,18 +424,7 @@ export default function MailTemplatesPage() {
             toast.success(t('admin.mail_templates.messages.reset'));
             setRefreshKey((value) => value + 1);
             if (editorOpen && selectedTemplate?.id === template.id && data.data?.template) {
-                const next = data.data.template as MailTemplateRow;
-                setSelectedTemplate(next);
-                setFormData({ name: next.name, subject: next.subject, body: next.body });
-                const result = await fetchMailPreview({
-                    name: next.name,
-                    id: next.id,
-                    subject: next.subject,
-                    body: next.body,
-                });
-                setPreview(result);
-                setBlocks(ensureBlockIds(result.blocks ?? []));
-                setMode(result.builder_supported ? 'builder' : 'html');
+                await openEdit(data.data.template);
             }
         } catch (error: unknown) {
             toast.error(getApiErrorMessage(error, t, 'admin.mail_templates.messages.reset_failed'));
@@ -473,18 +464,23 @@ export default function MailTemplatesPage() {
         }
     };
 
+    const openTestEmail = (draft?: TestDraft) => {
+        setTestEmailData({
+            email: '',
+            subject: draft?.subject ?? '',
+            body: draft?.body ?? '',
+            name: draft?.name ?? '',
+        });
+        setTestEmailOpen(true);
+    };
+
     const handleSendTestEmail = async (event: React.FormEvent) => {
         event.preventDefault();
         setProcessing(true);
         try {
-            const payload = editorOpen
-                ? {
-                      email: testEmailData.email,
-                      subject: formData.subject,
-                      body: (await compiledBody()) ?? formData.body,
-                      name: formData.name,
-                  }
-                : testEmailData;
+            const body = editorOpen ? await compiledBody() : testEmailData.body;
+            if (body === null) return;
+            const payload = editorOpen ? { ...formData, body, email: testEmailData.email } : testEmailData;
             const { data } = await axios.post('/api/admin/mail-templates/test-email', payload);
             if (data.success) {
                 toast.success(t('admin.mail_templates.messages.test_email_sent'));
@@ -511,7 +507,7 @@ export default function MailTemplatesPage() {
                         <Button variant='outline' onClick={() => setDeliveryLogOpen(true)}>
                             {t('admin.mail_templates.delivery.title')}
                         </Button>
-                        <Button variant='outline' onClick={() => setTestEmailOpen(true)}>
+                        <Button variant='outline' onClick={() => openTestEmail()}>
                             <Mail className='mr-2 h-4 w-4' />
                             {t('admin.mail_templates.send_test_email')}
                         </Button>
@@ -573,27 +569,34 @@ export default function MailTemplatesPage() {
                                 <Button
                                     size='sm'
                                     variant={category === '' ? 'default' : 'outline'}
+                                    aria-pressed={category === ''}
                                     onClick={() => patchFilters({ category: '', page: 1 })}
                                 >
-                                    All
+                                    {t('admin.mail_templates.all_categories')}
                                 </Button>
                                 {categories.map((item) => (
                                     <Button
                                         key={item.id}
                                         size='sm'
                                         variant={category === item.id ? 'default' : 'outline'}
+                                        aria-pressed={category === item.id}
                                         onClick={() => patchFilters({ category: item.id, page: 1 })}
                                     >
-                                        {item.label}
+                                        {categoryLabel(item.id, item.label)}
                                     </Button>
                                 ))}
                             </div>
+                        )}
+                        {!loading && !listFailed && (
+                            <p className='text-muted-foreground text-sm' aria-live='polite'>
+                                {t('admin.mail_templates.template_count', { count: String(total) })}
+                            </p>
                         )}
                     </div>
 
                     <WidgetRenderer widgets={getWidgets('admin-mail-templates', 'before-list')} />
 
-                    {pagination.total > pageSize && !loading && (
+                    {total > pageSize && !loading && !listFailed && (
                         <ListPagination
                             page={page}
                             totalPages={totalPages}
@@ -604,6 +607,15 @@ export default function MailTemplatesPage() {
 
                     {loading ? (
                         <TableSkeleton count={5} />
+                    ) : listFailed ? (
+                        <Alert variant='destructive'>
+                            <AlertTitle>{t('admin.mail_templates.messages.fetch_failed')}</AlertTitle>
+                            <AlertDescription>
+                                <Button variant='outline' onClick={() => setRefreshKey((value) => value + 1)}>
+                                    {t('common.refresh')}
+                                </Button>
+                            </AlertDescription>
+                        </Alert>
                     ) : templates.length > 0 ? (
                         <ResourceTable>
                             {templates.map((template) => (
@@ -619,7 +631,10 @@ export default function MailTemplatesPage() {
                                     icon={Mail}
                                     badges={[
                                         {
-                                            label: template.category || 'custom',
+                                            label: categoryLabel(
+                                                template.category || 'custom',
+                                                template.category || 'Custom',
+                                            ),
                                             className: 'bg-primary/10 text-primary border-primary/20 capitalize',
                                         },
                                         ...(template.unknown_placeholders && template.unknown_placeholders.length > 0
@@ -704,7 +719,7 @@ export default function MailTemplatesPage() {
                         />
                     )}
 
-                    {pagination.total > pageSize && !loading && (
+                    {total > pageSize && !loading && !listFailed && (
                         <ListPagination
                             page={page}
                             totalPages={totalPages}
@@ -782,7 +797,7 @@ export default function MailTemplatesPage() {
                         />
                     </div>
                     <SheetFooter className='mt-0 gap-2 pt-4'>
-                        <Button type='button' variant='outline' onClick={() => setTestEmailOpen(true)}>
+                        <Button type='button' variant='outline' disabled={!editorReady} onClick={() => openTestEmail()}>
                             {t('admin.mail_templates.send_test_email')}
                         </Button>
                         {selectedTemplate?.has_default && (
@@ -790,7 +805,7 @@ export default function MailTemplatesPage() {
                                 {t('admin.mail_templates.reset_default')}
                             </Button>
                         )}
-                        <Button type='submit' disabled={processing}>
+                        <Button type='submit' disabled={processing || !editorReady}>
                             {selectedTemplate
                                 ? t('admin.mail_templates.form.submit_update')
                                 : t('admin.mail_templates.form.submit_create')}
@@ -799,22 +814,33 @@ export default function MailTemplatesPage() {
                 </form>
             </Sheet>
 
-            <Sheet open={previewOpen} onOpenChange={setPreviewOpen} className='max-w-4xl'>
+            <Sheet open={templatePreview !== null} onOpenChange={() => setTemplatePreview(null)} className='max-w-4xl'>
                 <SheetHeader>
                     <SheetTitle>
                         {t('admin.mail_templates.form.preview_title', {
-                            name: selectedTemplate?.label || selectedTemplate?.name || '',
+                            name: templatePreview?.template.label || templatePreview?.template.name || '',
                         })}
                     </SheetTitle>
-                    <SheetDescription>{preview?.subject || selectedTemplate?.subject}</SheetDescription>
+                    <SheetDescription>
+                        {templatePreview?.result?.subject || templatePreview?.template.subject}
+                    </SheetDescription>
                 </SheetHeader>
                 <div className='py-4'>
                     <MailHtmlFrame
-                        html={preview?.html || selectedTemplate?.body || ''}
+                        html={templatePreview?.result?.html || templatePreview?.template.body || ''}
                         title={t('admin.mail_templates.preview_frame')}
                         className='min-h-[480px] rounded-xl'
                     />
                 </div>
+                <SheetFooter>
+                    <Button
+                        type='button'
+                        variant='outline'
+                        onClick={() => templatePreview && openTestEmail(templatePreview.template)}
+                    >
+                        {t('admin.mail_templates.send_test_email')}
+                    </Button>
+                </SheetFooter>
             </Sheet>
 
             <Sheet open={massEmailOpen} onOpenChange={setMassEmailOpen} className='max-w-4xl'>

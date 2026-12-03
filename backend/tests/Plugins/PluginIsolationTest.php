@@ -477,6 +477,70 @@ PHP);
         $this->assertTrue(PluginState::isEnabled($plugin));
     }
 
+    public function testFreshInstallationClearsOldDisableButKeepsDiagnosticHistory(): void
+    {
+        $plugin = 'brokenreinstalled';
+        $this->writeValidPlugin($plugin);
+        PluginIsolation::fail($plugin, 'lint', 'PHP syntax check failed');
+        $this->assertFalse(PluginState::isEnabled($plugin));
+
+        PluginState::initializeInstallation($plugin);
+
+        $this->assertTrue(PluginState::isEnabled($plugin));
+        $this->assertFalse(PluginIsolation::shouldSkip($plugin));
+        $health = PluginHealth::readState($plugin);
+        $this->assertSame(0, $health['failureCount']);
+        $this->assertSame('PHP syntax check failed', $health['lastError']['message']);
+    }
+
+    public function testEnablingPluginReportsEntryClassParseFailure(): void
+    {
+        $plugin = 'brokenactivation';
+        $this->writePlugin($plugin, '<?php class Brokenactivation { function f( { }');
+        $this->writeConf($plugin, 'Brokenactivation');
+        $this->assertTrue(PluginState::setEnabled($plugin, false, false)['ok']);
+
+        $result = PluginState::setEnabled($plugin, true);
+
+        $this->assertFalse($result['ok']);
+        $this->assertFalse($result['enabled']);
+        $this->assertStringContainsString('Parse error:', $result['message']);
+        $this->assertFalse(PluginState::isEnabled($plugin));
+    }
+
+    public function testFailedEnableHookRestoresDisabledState(): void
+    {
+        $plugin = 'brokenenablehook';
+        $this->writeValidPlugin($plugin, <<<'PHP'
+    public static function pluginEnable(): void
+    {
+        throw new \RuntimeException('Activation fixture rejected');
+    }
+PHP);
+        $this->assertTrue(PluginState::setEnabled($plugin, false, false)['ok']);
+
+        $result = PluginState::setEnabled($plugin, true);
+
+        $this->assertFalse($result['ok']);
+        $this->assertFalse($result['enabled']);
+        $this->assertStringContainsString('Activation fixture rejected', $result['message']);
+        $this->assertFalse(PluginState::isEnabled($plugin));
+    }
+
+    public function testManualDisablePreventsRestoringPluginWithOldLintFailure(): void
+    {
+        $plugin = 'brokenmanuallydisabled';
+        $this->writeValidPlugin($plugin);
+        PluginIsolation::fail($plugin, 'lint', 'PHP syntax check failed');
+
+        $this->assertTrue(PluginState::setEnabled($plugin, false)['ok']);
+
+        $this->assertFalse(PluginIsolation::isAutoDisabled($plugin));
+        $this->assertNotContains($plugin, PluginIsolation::recoverFalseLintFailures());
+        $this->assertFalse(PluginState::isEnabled($plugin));
+        $this->assertSame('PHP syntax check failed', PluginHealth::readState($plugin)['lastError']['message']);
+    }
+
     public function testRecoveryIgnoresHelperScriptsThatCallExit(): void
     {
         $plugin = 'brokenhelper';

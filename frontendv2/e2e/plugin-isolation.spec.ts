@@ -78,6 +78,28 @@ test('a failed plugin widget manifest still renders the admin plugins page', asy
     await page.screenshot({ path: screenshotPath('broken-widget-page-still-works.png'), fullPage: true });
 });
 
+test('a loaded plugin stays active when its diagnostics contain a past error', async ({ page, api, signIn }) => {
+    await signIn();
+    mockBase(api);
+    const recoveredPlugin = {
+        ...brokenPlugin,
+        identifier: 'recovereddemo',
+        name: 'Recovered Demo',
+        loaded: true,
+        enabled: true,
+        autoDisabled: false,
+        autoDisabledReason: '',
+        failureCount: 0,
+        quarantined: false,
+    };
+    api.get('/api/admin/plugins', ok({ plugins: { recovereddemo: { plugin: recoveredPlugin } }, safeMode: false }));
+
+    await page.goto('/admin/plugins');
+    await expect(page.getByText('Recovered Demo').first()).toBeVisible();
+    await expect(page.getByText('Active', { exact: true }).first()).toBeVisible();
+    await expect(page.getByTestId('plugin-unavailable-recovereddemo')).toHaveCount(0);
+});
+
 test('admin plugins list and health tab show a quarantined plugin and its reason', async ({ page, api, signIn }) => {
     await signIn();
     mockBase(api);

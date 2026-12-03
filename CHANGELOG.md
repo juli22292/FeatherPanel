@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.7.5 (ServerPanel)
+
+- Restore the complete catalog of 53 mail templates, including placeholders, categories, defaults and test email from the preview.
+- Fix addon activation and reinstall state, select the validated plugin entry for install hooks, and show active addons as active when their health log contains older errors.
+
 ## v1.5.7.4 (ServerPanel)
 
 - Apply the official FeatherPanel v1.5.7 plugin recovery patch.

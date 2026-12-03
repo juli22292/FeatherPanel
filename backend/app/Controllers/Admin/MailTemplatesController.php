@@ -187,15 +187,15 @@ class MailTemplatesController
             $templates = array_filter($templates, static fn (array $template): bool => ($template['category'] ?? '') === $category);
         }
 
-        // Apply pagination
         $templates = array_values($templates);
         $total = count($templates);
-        $totalPages = ceil($total / $limit);
+        $totalPages = (int) ceil($total / $limit);
+        $page = min($page, max(1, $totalPages));
         $offset = ($page - 1) * $limit;
         $templates = array_slice($templates, $offset, $limit);
 
-        $from = ($page - 1) * $limit + 1;
-        $to = min($from + $limit - 1, $total);
+        $from = $total > 0 ? $offset + 1 : 0;
+        $to = min($offset + $limit, $total);
 
         return ApiResponse::success([
             'templates' => $templates,
@@ -1195,8 +1195,11 @@ class MailTemplatesController
             ['id' => 'account', 'label' => 'Account'],
             ['id' => 'server', 'label' => 'Servers'],
             ['id' => 'vds', 'label' => 'VDS'],
+            ['id' => 'webspace', 'label' => 'WebSpaces'],
             ['id' => 'ticket', 'label' => 'Tickets'],
             ['id' => 'security', 'label' => 'Access'],
+            ['id' => 'notifications', 'label' => 'Notifications'],
+            ['id' => 'system', 'label' => 'System'],
             ['id' => 'custom', 'label' => 'Custom'],
         ];
     }

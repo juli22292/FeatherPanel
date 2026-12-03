@@ -183,7 +183,14 @@ final class MailTemplateCatalog
         }
 
         foreach (self::FORK_PLACEHOLDERS[$name] ?? [] as $key) {
-            $merged[$key] ??= self::placeholder($key, self::humanize($key), 'template', self::forkSample($name, $key));
+            $merged[$key] ??= self::placeholder(
+                $key,
+                self::humanize($key),
+                'template',
+                self::forkSample($name, $key),
+                '',
+                in_array($key, self::FORK_RAW_HTML[$name] ?? [], true)
+            );
         }
 
         return array_values($merged);
@@ -326,6 +333,9 @@ final class MailTemplateCatalog
         if (!is_array($definition)) {
             return null;
         }
+        if (isset($definition['body'])) {
+            return $definition['body'];
+        }
 
         return MailTemplateHtml::compile(
             $definition['blocks'],
@@ -386,9 +396,10 @@ final class MailTemplateCatalog
      */
     private static function definitions(): array
     {
+        static $templates;
         $p = static fn (string $key, string $label, string $category, string $sample, string $description = '', bool $raw = false): array => self::placeholder($key, $label, $category, $sample, $description, $raw);
 
-        return [
+        return $templates ??= [
             'forgot_password' => [
                 'label' => 'Password reset',
                 'category' => 'auth',
@@ -910,7 +921,76 @@ final class MailTemplateCatalog
                     ['type' => 'component', 'slug' => 'default_footer'],
                 ],
             ],
+        ] + self::forkDefinitions();
+    }
+
+    /** The fork's original HTML defaults remain editable alongside the visual templates. */
+    private static function forkDefinitions(): array
+    {
+        $definitions = [
+            'mail_configuration_test' => [
+                'label' => 'Email configuration test',
+                'category' => 'system',
+                'description' => 'Sent when an administrator tests mail delivery.',
+                'subject' => '[TEST] Email Configuration Test from {app_name}',
+                'body' => '<h1>Test Email</h1><p>Hello <strong>{username}</strong>,</p><p>This message was sent to verify the email configuration for {app_name}.</p><p>Recipient: {email}<br>Queued at: {time} UTC</p><p><a href="{app_url}">{app_name}</a></p>',
+            ],
+            'security_new_login' => [
+                'label' => 'New sign-in alert',
+                'category' => 'security',
+                'description' => 'Sent when a user signs in from a new IP address.',
+                'subject' => '{app_name}: new sign-in to your account',
+                'body' => '<h2>New sign-in to your account</h2><p>Your {app_name} account was just signed in to from a new IP address.</p><p>IP address: {ip_address}<br>Device: {device}<br>Time: {time} UTC</p><p>If this was you, no action is needed. If not, change your password and enable two-factor authentication right away.</p>',
+            ],
         ];
+
+        foreach (['backup_failed', 'disk_full', 'node_down', 'test'] as $alert) {
+            $definitions['node_alert_' . $alert] = [
+                'label' => 'Node alert: ' . strtolower(self::humanize($alert)),
+                'category' => 'system',
+                'description' => 'Sent to recipients of node alerts.',
+                'subject' => '{app_name}: {title}',
+                'body' => '<h2>{title}</h2>{error_detail}<p>Severity: {severity}<br>Time: {time} UTC</p><p><a href="{url}">Open node status in {app_name}</a></p><p style="color:#888;font-size:12px">Change node alert channels under Admin, Nodes, Status.</p>',
+            ];
+        }
+
+        foreach (array_keys(self::FORK_PLACEHOLDERS) as $name) {
+            if (!str_starts_with($name, 'notification_')) {
+                continue;
+            }
+            $event = substr($name, strlen('notification_'));
+            $category = match (true) {
+                str_starts_with($event, 'vds_') => 'vds',
+                str_starts_with($event, 'webspace_') => 'webspace',
+                default => 'notifications',
+            };
+            $definitions[$name] = [
+                'label' => self::humanize($event),
+                'category' => $category,
+                'description' => 'Sent when the recipient enables email for this notification.',
+                'subject' => '{app_name}: {title}',
+                'body' => '<h2>{title}</h2>{details}<p><a href="{url}">Open in {app_name}</a></p><p style="color:#888;font-size:12px">You can turn these emails off under Account, Notifications.</p>',
+            ];
+        }
+
+        $inactiveActions = [
+            'archive' => 'If it stays unused, it will be backed up and then deleted after {due_at} UTC.',
+            'delete' => 'If it stays unused, it will be deleted after {due_at} UTC.',
+            'notify' => 'This is only a reminder.',
+            'suspend' => 'If it stays unused, it will be suspended after {due_at} UTC.',
+        ];
+        foreach ($inactiveActions as $action => $notice) {
+            $definitions['server_inactive_' . $action] = [
+                'label' => 'Inactive server: ' . $action,
+                'category' => 'server',
+                'description' => 'Sent when a game server meets an inactivity rule.',
+                'subject' => '{app_name}: {server_name} is inactive',
+                'body' => '<p>Hello {username},</p><p>Your server <strong>{server_name}</strong> has not been used for {days} days. '
+                    . $notice . '</p><p>To keep it, open it and use it (start it, open the console or the files) before then.</p><p><a href="{url}">Open {server_name}</a></p>',
+            ];
+        }
+
+        return $definitions;
     }
 
     /**

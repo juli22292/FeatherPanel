@@ -1073,7 +1073,7 @@ class PluginsController
 
         $result = PluginState::setEnabled($identifier, (bool) $enabled);
         if (!$result['ok']) {
-            $code = str_contains(strtolower($result['message']), 'not found') ? 404 : 400;
+            $code = $result['message'] === 'Plugin not found' ? 404 : 400;
 
             return ApiResponse::error($result['message'], 'PLUGIN_STATE_FAILED', $code);
         }
@@ -1102,10 +1102,9 @@ class PluginsController
             return ApiResponse::error('Plugin not found', 'PLUGIN_NOT_FOUND', 404);
         }
 
-        PluginIsolation::clearFailures($identifier);
         $result = PluginState::setEnabled($identifier, true);
         if (!$result['ok']) {
-            $code = str_contains(strtolower($result['message']), 'not found') ? 404 : 400;
+            $code = $result['message'] === 'Plugin not found' ? 404 : 400;
 
             return ApiResponse::error($result['message'], 'PLUGIN_STATE_FAILED', $code);
         }

@@ -319,7 +319,6 @@ class PluginIsolation
                 continue;
             }
             try {
-                self::clearFailures($entry);
                 $result = PluginState::setEnabled($entry, true, false);
                 if (!empty($result['ok'])) {
                     $restored[] = $entry;

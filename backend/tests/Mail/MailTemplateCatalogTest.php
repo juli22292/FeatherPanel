@@ -56,7 +56,7 @@ class MailTemplateCatalogTest extends TestCase
         $this->assertNotNull($body);
         $this->assertNotSame('', $subject);
         $this->assertNotSame('', $body);
-        $this->assertNotFalse(MailTemplateHtml::hasSpec((string) $body));
+        $this->assertSame(MailTemplateCatalog::defaultBlocks($name) !== null, MailTemplateHtml::hasSpec((string) $body));
 
         $values = MailTemplateCatalog::sampleValues($name);
         $raw = MailTemplateCatalog::rawHtmlKeys($name);

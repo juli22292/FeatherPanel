@@ -197,6 +197,56 @@ function renderPreview(subject: string, body: string, blocks?: Array<{ type: str
     });
 }
 
+test('admin can reach all stock mail templates and send a test from a stored template preview', async ({
+    page,
+    api,
+    signIn,
+}) => {
+    const lastTemplate = {
+        ...welcome,
+        id: 53,
+        name: 'notification_webspace_malware',
+        label: 'Webspace malware',
+        category: 'webspace',
+        subject: 'Alert from {app_name}',
+        body: '<p>Malware alert for {first_name}.</p>',
+    };
+    const templates = Array.from({ length: 52 }, (_, index) => ({
+        ...welcome,
+        id: index + 1,
+        name: `template_${index + 1}`,
+    })).concat(lastTemplate);
+    api.get('/api/admin/mail-components', ok({ components: [] }))
+        .get('/api/admin/mail-templates', (request) => {
+            const limit = Number(new URL(request.url()).searchParams.get('limit'));
+            return ok({
+                templates: templates.slice(0, limit),
+                categories: [...categories, { id: 'webspace', label: 'WebSpaces' }],
+                pagination: { ...pagination, total_records: templates.length },
+            });
+        })
+        .post('/api/admin/mail-templates/preview', () => renderPreview(lastTemplate.subject, lastTemplate.body))
+        .post('/api/admin/mail-templates/test-email', ok({ queue_id: 1 }));
+
+    await signIn();
+    await page.goto('/admin/mail-templates');
+    await expect(page.getByText('Mail templates found: 53')).toBeVisible();
+    await expect(page.getByText(lastTemplate.label, { exact: true })).toBeVisible();
+    await page.getByTitle('Preview', { exact: true }).last().click();
+    const preview = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Template Preview' }) });
+    await preview.getByRole('button', { name: 'Send Test Email' }).click();
+    const send = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Send Test Email' }) });
+    await send.getByLabel('Recipient Email Address').fill('admin@e2e.test');
+    const sent = page.waitForRequest((request) => request.url().endsWith('/api/admin/mail-templates/test-email'));
+    await send.getByRole('button', { name: 'Send Test Email' }).click();
+    expect((await sent).postDataJSON()).toEqual({
+        email: 'admin@e2e.test',
+        name: lastTemplate.name,
+        subject: lastTemplate.subject,
+        body: lastTemplate.body,
+    });
+});
+
 test('admin can edit a mail template in the visual builder and see a live preview', async ({ page, api, signIn }) => {
     let savedBody = welcome.body;
     api.get('/api/system/plugin-widgets', ok({ widgets: [] }))
@@ -248,7 +298,7 @@ test('admin can edit a mail template in the visual builder and see a live previe
     await page.goto('/admin/mail-templates');
 
     await expect(page.getByText('Account created').first()).toBeVisible();
-    await expect(page.getByText('account', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
     await shot(page, '01-mail-templates-list.png');
 
     await page.getByTitle('Edit').first().click();

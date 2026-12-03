@@ -225,7 +225,7 @@ function PluginStatus({ plugin, update }: { plugin: Plugin; update?: PluginStore
                 <StatusDot tone='warning' data-testid={`plugin-auto-disabled-${plugin.identifier}`}>
                     {t('admin.plugins.grid.auto_disabled')}
                 </StatusDot>
-            ) : plugin.quarantined || plugin.lastError?.message ? (
+            ) : plugin.quarantined || (plugin.enabled !== false && !plugin.loaded && (plugin.failureCount ?? 0) > 0) ? (
                 <StatusDot tone='warning' data-testid={`plugin-unavailable-${plugin.identifier}`}>
                     {t('admin.plugins.grid.unavailable')}
                 </StatusDot>

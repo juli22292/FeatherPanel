@@ -1,4 +1,14 @@
 {
+  "1.5.7.5": {
+    "version": "1.5.7.5",
+    "published_at": "2026-12-03",
+    "channel": "stable",
+    "notes": {
+      "en": "- Restore the complete catalog of 53 mail templates, including placeholders, categories, defaults and test email from the preview.\n- Fix addon activation and reinstall state, select the validated plugin entry for install hooks, and show active addons as active when their health log contains older errors.",
+      "de": "- Stellt die vollständige Verwaltung aller 53 Mailvorlagen wieder her, einschließlich Kategorien, Platzhaltern, Standardvorlagen und Testmail aus der Vorschau.\n- Korrigiert Plugin-Aktivierung und Neuinstallation, nutzt die geprüfte Plugin-Einstiegsklasse für Installations-Hooks und zeigt geladene Plugins mit älteren Fehlern im Protokoll als aktiv an."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.5.7.5"
+  },
   "1.5.7.4": {
     "version": "1.5.7.4",
     "published_at": "2026-12-02",

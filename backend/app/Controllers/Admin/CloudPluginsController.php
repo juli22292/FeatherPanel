@@ -20,8 +20,10 @@ namespace App\Controllers\Admin;
 use App\App;
 use App\Chat\Activity;
 use App\Chat\Database;
+use App\Plugins\AppPlugin;
 use App\Helpers\ApiResponse;
 use App\Chat\InstalledPlugin;
+use App\Plugins\PluginState;
 use OpenApi\Attributes as OA;
 use App\Helpers\PanelAssetUrl;
 use App\Helpers\DemoCloudHelper;
@@ -1132,6 +1134,34 @@ class CloudPluginsController
                 @exec('rm -rf ' . escapeshellarg($storageBackup));
             }
 
+            $rollbackPackage = static function () use ($pluginDir, $oldPluginDir): void {
+                @exec('rm -rf ' . escapeshellarg($pluginDir));
+                if ($oldPluginDir !== null) {
+                    @rename($oldPluginDir, $pluginDir);
+                }
+            };
+
+            // Finish SQL migrations before exposing the new addon files.
+            $migrationResult = $this->runAddonMigrations($identifier, $pluginDir);
+            if ($migrationResult['failed'] > 0) {
+                $rollbackPackage();
+
+                return ApiResponse::error('Addon migrations failed', 'ADDON_MIGRATION_FAILED', 422, [
+                    'output' => implode("\n", $migrationResult['lines'] ?? []),
+                ]);
+            }
+
+            if (!$isUpdate) {
+                try {
+                    PluginState::initializeInstallation($identifier);
+                } catch (\Throwable $e) {
+                    App::getInstance(true)->getLogger()->error('Failed to initialize addon state for ' . $identifier . ': ' . $e->getMessage());
+                    $rollbackPackage();
+
+                    return ApiResponse::error('Failed to activate addon package', 'ADDON_ACTIVATE_FAILED', 500);
+                }
+            }
+
             // Expose public assets at public/addons/{identifier} using ln -s (fallback to copy)
             $pluginPublic = $pluginDir . '/Public';
             $publicAddonsBase = dirname(__DIR__, 3) . '/public/addons';
@@ -1174,19 +1204,6 @@ class CloudPluginsController
                 }
             }
 
-            // Run migrations
-            $migrationResult = $this->runAddonMigrations($identifier, $pluginDir);
-            if ($migrationResult['failed'] > 0) {
-                if ($oldPluginDir !== null) {
-                    @exec('rm -rf ' . escapeshellarg($pluginDir));
-                    @rename($oldPluginDir, $pluginDir);
-                }
-
-                return ApiResponse::error('Addon migrations failed', 'ADDON_MIGRATION_FAILED', 422, [
-                    'output' => implode("\n", $migrationResult['lines'] ?? []),
-                ]);
-            }
-
             // Restore settings if this was an update
             if ($isUpdate && !empty($settingsBackup)) {
                 try {
@@ -1218,19 +1235,11 @@ class CloudPluginsController
                 App::getInstance(true)->getLogger()->warning('Failed to get new version for plugin ' . $identifier . ': ' . $e->getMessage());
             }
 
-            // Call plugin install/update hook if present
-            $phpFiles = glob($pluginDir . '/*.php') ?: [];
-            if (!empty($phpFiles)) {
+            // Resolve the validated entry class through the guarded addon autoloader.
+            $full = $entryValidation['entry_class'];
+            if ($full !== null) {
                 try {
-                    require_once $phpFiles[0];
-                    $className = basename($phpFiles[0], '.php');
-                    $namespace = 'App\\Addons\\' . $identifier;
-                    $full = $namespace . '\\' . $className;
-
-                    if (class_exists($full)) {
-                        // Check if class implements AppPlugin interface
-                        $implementsInterface = in_array(\App\Plugins\AppPlugin::class, class_implements($full), true);
-
+                    if (is_subclass_of($full, AppPlugin::class)) {
                         if ($isUpdate) {
                             // Try pluginUpdate hook (optional - not part of interface for backward compatibility)
                             if (method_exists($full, 'pluginUpdate')) {
@@ -1267,7 +1276,7 @@ class CloudPluginsController
                             }
                         } else {
                             // Fresh install - call pluginInstall hook
-                            if ($implementsInterface || method_exists($full, 'pluginInstall')) {
+                            if (method_exists($full, 'pluginInstall')) {
                                 try {
                                     App::getInstance(true)->getLogger()->info("Calling pluginInstall hook for {$identifier}");
                                     $full::pluginInstall();
@@ -1279,6 +1288,8 @@ class CloudPluginsController
                                 }
                             }
                         }
+                    } else {
+                        App::getInstance(true)->getLogger()->error('Validated addon entry class could not be loaded: ' . $full);
                     }
                 } catch (\Throwable $e) {
                     // Log error but don't fail installation - hooks are optional

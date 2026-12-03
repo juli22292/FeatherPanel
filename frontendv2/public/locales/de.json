@@ -82,6 +82,20 @@
     },
     "admin": {
         "mail_templates": {
+            "all_categories": "Alle",
+            "template_count": "Gefundene E-Mail-Vorlagen: {count}",
+            "categories": {
+                "auth": "Anmeldung",
+                "account": "Konto",
+                "server": "Server",
+                "vds": "VDS",
+                "webspace": "WebSpaces",
+                "ticket": "Tickets",
+                "security": "Zugriff",
+                "notifications": "Benachrichtigungen",
+                "system": "System",
+                "custom": "Eigene Vorlagen"
+            },
             "preview": {
                 "failed": "Die Vorschau konnte nicht geladen werden. Prüfe die Feldlängen und versuche es erneut.",
                 "example_data": "Die Vorschau verwendet Beispieldaten.",
