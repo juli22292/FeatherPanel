@@ -49,7 +49,8 @@
             "INVALID_TEMPLATE_PLACEHOLDERS": "Prüfe die markierten Platzhalter in der Vorschau.",
             "PANEL_RESTORE_UNAVAILABLE": "Der Updater konnte die Wiederherstellung nicht starten. Prüfe die aktuelle Sicherung und versuche es erneut.",
             "LICENSE_KEY_REQUIRED": "Es wird ein Aktivierungsschlüssel benötigt.",
-            "LICENSE_KEY_INVALID": "Dieser Aktivierungsschlüssel ist nicht gültig."
+            "LICENSE_KEY_INVALID": "Dieser Aktivierungsschlüssel ist nicht gültig.",
+            "LICENSE_REQUIRED": "Dieses Panel wurde nicht aktiviert."
         }
     },
     "serverpanel_update_history": {

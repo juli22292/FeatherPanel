@@ -24,6 +24,7 @@ use App\Helpers\ModuleGate;
 use App\Routing\RouteCache;
 use Random\RandomException;
 use App\Helpers\ApiResponse;
+use App\Helpers\LicenseGate;
 use App\Config\ConfigFactory;
 use App\Logger\LoggerFactory;
 use App\Plugins\PluginHelper;
@@ -1390,6 +1391,15 @@ class App
                 SentryTelemetry::finishRequest($moduleRefusal->getStatusCode());
 
                 return $moduleRefusal;
+            }
+
+            // An unactivated fork refuses every API route but the activation allowlist.
+            $licenseRefusal = LicenseGate::check($request->getPathInfo());
+            if ($licenseRefusal !== null) {
+                $licenseRefusal->headers->set('X-Request-ID', RequestContext::id());
+                SentryTelemetry::finishRequest($licenseRefusal->getStatusCode());
+
+                return $licenseRefusal;
             }
 
             // Per-route middleware support
