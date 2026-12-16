@@ -560,6 +560,8 @@ export interface DnsVerifyResponse {
         managed?: boolean;
         address_verified?: boolean;
         ownership_verified?: boolean;
+        resolved_ips?: string[];
+        unexpected_ips?: string[];
         txt_name?: string;
         txt_value?: string;
         message?: string;

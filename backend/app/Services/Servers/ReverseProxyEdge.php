@@ -95,6 +95,44 @@ final class ReverseProxyEdge
         return $mapped === null || in_array($mapped, $addresses, true) ? $addresses : null;
     }
 
+    /**
+     * Add the published addresses to a verification result from a connector that does not report them.
+     *
+     * @param list<string> $expected
+     * @param callable(string, int): (array|false)|null $lookup
+     */
+    public static function withAddressReport(array $result, string $domain, array $expected, ?callable $lookup = null): array
+    {
+        if (isset($result['resolved_ips'], $result['unexpected_ips'])) {
+            return $result;
+        }
+        $lookup ??= static fn (string $name, int $type): array | false => @dns_get_record($name, $type);
+        $resolved = [];
+        foreach ([[DNS_A, 'ip'], [DNS_AAAA, 'ipv6']] as [$type, $field]) {
+            $records = $lookup($domain, $type);
+            foreach (is_array($records) ? $records : [] as $record) {
+                $address = is_array($record) && is_string($record[$field] ?? null) ? @inet_pton($record[$field]) : false;
+                if ($address !== false) {
+                    $resolved[inet_ntop($address)] = true;
+                }
+            }
+        }
+        $wanted = [];
+        foreach ($expected as $address) {
+            $binary = is_string($address) ? @inet_pton($address) : false;
+            if ($binary !== false) {
+                $wanted[inet_ntop($binary)] = true;
+            }
+        }
+        $resolved = array_keys($resolved);
+
+        return [
+            ...$result,
+            'resolved_ips' => $resolved,
+            'unexpected_ips' => array_values(array_filter($resolved, static fn (string $address): bool => !isset($wanted[$address]))),
+        ];
+    }
+
     public static function request(string $path, ?array $payload = null): array
     {
         $handle = curl_init('http://localhost/v1/' . $path);

@@ -1,6 +1,6 @@
 # Eigene Releases
 
-Versionsnummern folgen `MAJOR.MINOR.PATCH` oder `MAJOR.MINOR.PATCH.BUILD`. Git-Tags beginnen mit `v`, zum Beispiel `v1.5.6.9`. Die aktuelle Fork-Version im Quellcode ist `1.5.7.5`.
+Versionsnummern folgen `MAJOR.MINOR.PATCH` oder `MAJOR.MINOR.PATCH.BUILD`. Git-Tags beginnen mit `v`, zum Beispiel `v1.5.6.9`. Die aktuelle Fork-Version im Quellcode ist `1.5.7.6`.
 
 Vor einem Release müssen `backend/boot/constants.php`, `backend/cli`, `backend/storage/cron/runner.php`, `backend/scripts/export-openapi.php` und `app` dieselbe Version enthalten. Für `v1.5.6` steht in `frontendv2/package.json` die Version `1.5.6`. Bei vierteiligen Versionsnummern wird der letzte Punkt für npm durch einen Bindestrich ersetzt. Ein Release-Tag wird erst nach erfolgreichem Build und Tests erstellt. Die GitHub Action `Fork Release` verweigert ein Tag, dessen Version nicht zum Backend und Frontend passt.
 
@@ -29,3 +29,5 @@ Version 1.5.7.3 übernimmt das offizielle FeatherPanel v1.5.6. Sie ergänzt die 
 Version 1.5.7.4 übernimmt den offiziellen Plugin-Patch aus FeatherPanel v1.5.7. Die Syntaxprüfung läuft im PHP-Prozess und stellt Addons nach fälschlichen Syntaxfehlern wieder her.
 
 Version 1.5.7.5 stellt den vollständigen Mailvorlagen-Katalog wieder her und korrigiert die Aktivierung, Neuinstallation und Statusanzeige von Plugins.
+
+Version 1.5.7.6 zeigt bei der DNS-Prüfung verwalteter Reverse Proxys, welche Prüfung fehlschlägt und welche zusätzlichen A- oder AAAA-Einträge die Freigabe verhindern. Für die Anzeige direkt aus dem Connector wird `deploy/reverse-proxy-edge/install.sh` auf dem öffentlichen NGINX-Host erneut ausgeführt. Ohne diesen Schritt ermittelt das Panel die Adressen selbst.

@@ -609,6 +609,10 @@ class ServerProxyController
                     'public_ips' => $expectedIps,
                 ]);
 
+                if (($result['address_verified'] ?? true) === false) {
+                    $result = ReverseProxyEdge::withAddressReport($result, $domain, $expectedIps);
+                }
+
                 return ApiResponse::success(['managed' => true, 'expected_ips' => $expectedIps, ...$result]);
             } catch (\RuntimeException $error) {
                 return $this->edgeError($error);

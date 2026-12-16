@@ -146,6 +146,21 @@ export default function CreateProxyPage() {
         }
     }, [fetchData, fetchWidgets, proxyEnabled, canManage]);
 
+    // Name the failed managed check, because a correct A record does not help while another record points elsewhere.
+    const managedDnsError = (result: DnsVerifyResponse['data']): string => {
+        const unexpected = result.unexpected_ips ?? [];
+        if (result.address_verified === false && unexpected.length > 0) {
+            return t('serverProxy.managedDnsUnexpected', { addresses: unexpected.join(', ') });
+        }
+        if (result.address_verified === false) {
+            return t('serverProxy.managedDnsAddressMissing');
+        }
+        if (result.ownership_verified === false) {
+            return t('serverProxy.managedDnsTxtMissing');
+        }
+        return t('serverProxy.managedDnsPending');
+    };
+
     const handleVerifyDns = async () => {
         if (!validDomain || !formData.port) return;
         setVerifyingDns(true);
@@ -167,14 +182,10 @@ export default function CreateProxyPage() {
 
                 if (data.data.verified) {
                     toast.success(data.data.message || t('serverProxy.dnsVerifiedSuccess'));
+                } else if (data.data.managed) {
+                    setDnsError(managedDnsError(data.data));
                 } else {
-                    setDnsError(
-                        getApiErrorMessageFromPayload(
-                            data.data,
-                            t,
-                            data.data.managed ? 'serverProxy.managedDnsPending' : 'serverProxy.verificationFailed',
-                        ),
-                    );
+                    setDnsError(getApiErrorMessageFromPayload(data.data, t, 'serverProxy.verificationFailed'));
                 }
             } else {
                 setDnsVerified(false);
@@ -403,6 +414,45 @@ export default function CreateProxyPage() {
                                                 {ip}
                                             </p>
                                         ))}
+                                        {managedDns && managedDns.verified !== true && (
+                                            <ul className='space-y-1 text-xs' data-testid='managed-dns-checks'>
+                                                <li
+                                                    className={
+                                                        managedDns.address_verified
+                                                            ? 'text-emerald-500'
+                                                            : 'text-red-400'
+                                                    }
+                                                >
+                                                    {t(
+                                                        managedDns.address_verified
+                                                            ? 'serverProxy.managedAddressOk'
+                                                            : 'serverProxy.managedAddressFailed',
+                                                    )}
+                                                    {managedDns.resolved_ips && (
+                                                        <span className='text-muted-foreground block font-mono break-all'>
+                                                            {t('serverProxy.managedResolved', {
+                                                                addresses:
+                                                                    managedDns.resolved_ips.join(', ') ||
+                                                                    t('serverProxy.managedResolvedNone'),
+                                                            })}
+                                                        </span>
+                                                    )}
+                                                </li>
+                                                <li
+                                                    className={
+                                                        managedDns.ownership_verified
+                                                            ? 'text-emerald-500'
+                                                            : 'text-red-400'
+                                                    }
+                                                >
+                                                    {t(
+                                                        managedDns.ownership_verified
+                                                            ? 'serverProxy.managedTxtOk'
+                                                            : 'serverProxy.managedTxtFailed',
+                                                    )}
+                                                </li>
+                                            </ul>
+                                        )}
                                         {managedDns?.txt_name && managedDns.txt_value && (
                                             <dl className='space-y-1 rounded-lg border p-3'>
                                                 <dt>{t('serverProxy.managedTxtName')}</dt>

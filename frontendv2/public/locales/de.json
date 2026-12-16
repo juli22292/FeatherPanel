@@ -137,5 +137,16 @@
                 "ai_subtitle_help": "Steht im Live-Chat unter dem Assistentennamen. Ohne Eingabe erscheint der Panelname gefolgt von AI."
             }
         }
+    },
+    "serverProxy": {
+        "managedDnsUnexpected": "Die Domain zeigt zusätzlich auf {addresses}. Entferne diese A- oder AAAA-Einträge oder trage die Adresse unter System → Reverse Proxy für den öffentlichen Proxy ein. Prüfe danach DNS erneut.",
+        "managedDnsAddressMissing": "Die Domain hat noch keinen A- oder AAAA-Eintrag für den öffentlichen Proxy. Lege die Adresseinträge unten an und prüfe DNS danach erneut.",
+        "managedDnsTxtMissing": "Der TXT-Eintrag für den Domainnachweis wurde nicht gefunden oder hat einen anderen Wert. Lege ihn genau wie angezeigt an und prüfe DNS danach erneut.",
+        "managedAddressOk": "Adresseinträge: korrekt",
+        "managedAddressFailed": "Adresseinträge: nicht korrekt",
+        "managedResolved": "Veröffentlichte Adressen: {addresses}",
+        "managedResolvedNone": "keine",
+        "managedTxtOk": "TXT-Nachweis: korrekt",
+        "managedTxtFailed": "TXT-Nachweis: fehlt oder abweichend"
     }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.7.6 (ServerPanel)
+
+- Fix the managed reverse proxy DNS check failing without a reason. The proxy page shows whether the address and TXT ownership checks passed, lists the published addresses and names extra A or AAAA records that block the check.
+- Report the published addresses from the public proxy connector and test its DNS verification in fork CI.
+
 ## v1.5.7.5 (ServerPanel)
 
 - Restore the complete catalog of 53 mail templates, including placeholders, categories, defaults and test email from the preview.

@@ -192,8 +192,8 @@ class Edge:
 
         target = "_serverpanel-proxy." + domain
         token = self.proof(server, domain)
+        actual = set()
         try:
-            actual = set()
             complete = True
             for family in ("A", "AAAA"):
                 for line in self.resolve(domain, family):
@@ -207,8 +207,12 @@ class Edge:
             routed = bool(actual) and actual.issubset(expected) and complete
         except (RuntimeError, subprocess.TimeoutExpired, ValueError):
             owned = routed = False
+        # Report every published address so a stray A or AAAA record is visible in the panel.
+        ordered = sorted(actual, key=lambda address: (address.version, address))
         return {"verified": owned and routed, "address_verified": routed, "ownership_verified": owned,
-                "txt_name": target, "txt_value": token}
+                "txt_name": target, "txt_value": token,
+                "resolved_ips": [str(address) for address in ordered],
+                "unexpected_ips": [str(address) for address in ordered if address not in expected]}
 
     def queue(self, payload):
         domain = valid_domain(payload.get("domain"))

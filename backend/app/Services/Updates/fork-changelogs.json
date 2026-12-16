@@ -1,4 +1,14 @@
 {
+  "1.5.7.6": {
+    "version": "1.5.7.6",
+    "published_at": "2026-12-16",
+    "channel": "stable",
+    "notes": {
+      "en": "- Fix the managed reverse proxy DNS check failing without a reason. The proxy page shows whether the address and TXT ownership checks passed, lists the published addresses and names extra A or AAAA records that block the check.\n- Report the published addresses from the public proxy connector and test its DNS verification in fork CI.",
+      "de": "- Behebt die DNS-Prüfung verwalteter Reverse Proxys, die ohne Begründung fehlschlug. Die Proxy-Seite zeigt, ob Adress- und TXT-Nachweis bestanden sind, listet die veröffentlichten Adressen und nennt zusätzliche A- oder AAAA-Einträge, die die Prüfung verhindern.\n- Der öffentliche Proxy-Connector meldet die veröffentlichten Adressen. Seine DNS-Prüfung wird in der Fork-CI getestet."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.5.7.6"
+  },
   "1.5.7.5": {
     "version": "1.5.7.5",
     "published_at": "2026-12-03",
