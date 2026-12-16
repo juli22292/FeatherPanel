@@ -37,6 +37,7 @@ backend/tests/*
 !backend/tests/SpellEggCompatibilityTest.php
 !backend/tests/LocalCustomizationTest.php
 !backend/tests/ReverseProxyAddressesTest.php
+!backend/tests/ReverseProxyEdgeAddressReportTest.php
 !backend/tests/SubdomainDnsRecordTest.php
 !backend/tests/PterodactylImporterControllerTest.php
 !backend/tests/Backup/
