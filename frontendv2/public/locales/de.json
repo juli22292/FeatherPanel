@@ -1,4 +1,16 @@
 {
+    "license": {
+        "adminTitle": "Panel-Aktivierung erforderlich",
+        "adminDescription": "Dieses Panel benötigt einen gültigen Aktivierungsschlüssel, um fortzufahren. Gib deinen Schlüssel ein, um es freizuschalten.",
+        "keyPlaceholder": "Aktivierungsschlüssel eingeben",
+        "activate": "Panel aktivieren",
+        "activating": "Wird aktiviert…",
+        "invalidKey": "Dieser Aktivierungsschlüssel ist nicht gültig.",
+        "activationFailed": "Aktivierung fehlgeschlagen. Bitte versuche es erneut.",
+        "userTitle": "Panel vorübergehend nicht verfügbar",
+        "userDescription": "Dieses Panel hat aktuell keinen funktionierenden Aktivierungsschlüssel.",
+        "userWaiting": "Bitte warte einen kleinen Moment, das wird gerade behoben."
+    },
     "chatbot": {
         "toolApproval": {
             "title": "Vorgeschlagene Aktionen",
@@ -35,7 +47,9 @@
             "SYSTEM_TEMPLATE_PROTECTED": "Integrierte Vorlagen können weder umbenannt noch deaktiviert werden.",
             "INVALID_MAIL_TEMPLATE_DRAFT": "Dieser Entwurf für eine E-Mail-Vorlage ist ungültig.",
             "INVALID_TEMPLATE_PLACEHOLDERS": "Prüfe die markierten Platzhalter in der Vorschau.",
-            "PANEL_RESTORE_UNAVAILABLE": "Der Updater konnte die Wiederherstellung nicht starten. Prüfe die aktuelle Sicherung und versuche es erneut."
+            "PANEL_RESTORE_UNAVAILABLE": "Der Updater konnte die Wiederherstellung nicht starten. Prüfe die aktuelle Sicherung und versuche es erneut.",
+            "LICENSE_KEY_REQUIRED": "Es wird ein Aktivierungsschlüssel benötigt.",
+            "LICENSE_KEY_INVALID": "Dieser Aktivierungsschlüssel ist nicht gültig."
         }
     },
     "serverpanel_update_history": {

@@ -1,4 +1,16 @@
 {
+    "license": {
+        "adminTitle": "Panel activation required",
+        "adminDescription": "This panel needs a valid activation key to continue. Enter your key to unlock it.",
+        "keyPlaceholder": "Enter your activation key",
+        "activate": "Activate panel",
+        "activating": "Activating…",
+        "invalidKey": "This activation key is not valid.",
+        "activationFailed": "Activation failed. Please try again.",
+        "userTitle": "Panel temporarily unavailable",
+        "userDescription": "This panel does not have a working activation key right now.",
+        "userWaiting": "Please wait a moment while this is sorted out."
+    },
     "serverpanel_update_history": {
         "title": "Update history",
         "description": "Review panel updates, database migrations, and the latest restorable backup.",
@@ -1703,6 +1715,8 @@
             "REVERSE_PROXY_EDGE_CONFLICT": "This domain is already in use, the proxy limit was reached, or the connector is busy.",
             "REVERSE_PROXY_EDGE_MAPPING": "The public IP assigned to this allocation belongs to a different proxy.",
             "REVERSE_PROXY_EDGE_DNS": "Check the published DNS records and the allocation allowed by the proxy connector.",
+            "LICENSE_KEY_REQUIRED": "An activation key is required.",
+            "LICENSE_KEY_INVALID": "This activation key is not valid.",
             "REVERSE_PROXY_EDGE_ALLOCATION_IN_USE": "Remove the managed proxies using this server or allocation first.",
             "UNSUPPORTED_UPDATE_REPOSITORY": "This GitHub update source is not supported.",
             "ALT_RESET_FAILED": "Failed to reset alt detection",

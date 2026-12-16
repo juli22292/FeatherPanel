@@ -257,6 +257,8 @@ export interface CoreInfo {
     telemetry: boolean;
     startup: string;
     request_id: string;
+    /** Whether this fork has been activated with a valid key. Undefined on older backends. */
+    license_valid?: boolean;
 }
 
 export interface SettingsResponse {

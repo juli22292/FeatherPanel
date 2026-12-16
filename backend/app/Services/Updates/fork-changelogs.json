@@ -1,4 +1,14 @@
 {
+  "1.5.7.7": {
+    "version": "1.5.7.7",
+    "published_at": "2026-12-16",
+    "channel": "stable",
+    "notes": {
+      "en": "- The panel now requires a valid activation key before it can be used. Administrators can enter the key directly in the panel; other users see a short notice until it is activated.\n- General fixes and hardening.",
+      "de": "- Das Panel benötigt jetzt einen gültigen Aktivierungsschlüssel, bevor es genutzt werden kann. Administratoren können den Schlüssel direkt im Panel eingeben; andere Nutzer sehen bis zur Aktivierung einen kurzen Hinweis.\n- Allgemeine Fehlerbehebungen und Härtung."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.5.7.7"
+  },
   "1.5.7.6": {
     "version": "1.5.7.6",
     "published_at": "2026-12-16",

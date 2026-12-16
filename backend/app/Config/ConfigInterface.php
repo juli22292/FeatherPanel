@@ -444,6 +444,13 @@ interface ConfigInterface
     public const FEATHERPANEL_PREMIUM_FREE_METHOD = 'featherpanel_premium_free_method';
 
     /**
+     * ServerPanel fork activation key. The plaintext key is never stored in the
+     * source; the backend only ships a hash and compares the entered key against
+     * it. Without a matching key the panel stays locked behind the activation gate.
+     */
+    public const PANEL_LICENSE_KEY = 'panel_license_key';
+
+    /**
      * Temp uploads (public file sharing from server file manager via Wings).
      */
     public const TEMP_FILES_ENABLED = 'temp_files_enabled';

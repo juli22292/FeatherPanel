@@ -23,6 +23,7 @@ use App\Helpers\ApiResponse;
 use OpenApi\Attributes as OA;
 use App\Runtime\RequestContext;
 use App\Telemetry\UmamiTelemetry;
+use App\Services\License\PanelLicense;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -80,6 +81,8 @@ class SettingsController
             'telemetry' => UmamiTelemetry::configuration($appInstance->getConfig())['enabled'],
             'startup' => number_format((microtime(true) - RequestContext::startTime()) * 1000, 2) . ' ms',
             'request_id' => RequestContext::id(),
+            // Whether this fork has been activated. The frontend gate reads this.
+            'license_valid' => PanelLicense::isValid(),
         ];
 
         return ApiResponse::success(['settings' => $settings, 'core' => $core], 'Providing settings', 200);

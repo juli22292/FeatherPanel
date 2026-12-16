@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.7.7 (ServerPanel)
+
+- Require a valid activation key before the panel can be used. Administrators can enter the key directly in the panel; other users see a short notice until it is activated.
+- General fixes and hardening.
+
 ## v1.5.7.6 (ServerPanel)
 
 - Fix the managed reverse proxy DNS check failing without a reason. The proxy page shows whether the address and TXT ownership checks passed, lists the published addresses and names extra A or AAAA records that block the check.
