@@ -72,6 +72,8 @@ export interface ServerFormData {
     name: string;
     description: string;
     ownerId: number | null;
+    /** System server: owned by the panel instead of a user account (no owner). */
+    isSystem: boolean;
     skipScripts: boolean;
     showOnStatus: boolean;
     autoStart: boolean;
@@ -79,6 +81,8 @@ export interface ServerFormData {
 
     // Allocation
     locationId: number | null;
+    /** Let the panel pick the least loaded node (and a free allocation) when the server is created. */
+    autoNode: boolean;
     nodeId: number | null;
     allocationId: number | null;
 

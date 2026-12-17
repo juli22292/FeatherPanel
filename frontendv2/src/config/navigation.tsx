@@ -19,6 +19,7 @@ import { applyModulesToNavigation } from '@/lib/modules';
 import type { AppSettings } from '@/types/settings';
 import {
     Disc3,
+    Code2,
     CalendarClock,
     Shield,
     Home,
@@ -52,6 +53,7 @@ import {
     SquareTerminal,
     Calendar,
     Archive,
+    ArchiveRestore,
     Network,
     ArrowRightLeft,
     HardDrive,
@@ -60,6 +62,8 @@ import {
     Clock,
     Folder,
     Sparkles,
+    SlidersHorizontal,
+    FolderGit2,
     Code,
     Workflow,
     Ban,
@@ -76,6 +80,9 @@ import {
     Camera,
     Radar,
     Webhook,
+    GitBranch,
+    History,
+    Cpu,
 } from 'lucide-react';
 import { isEnabled, isEnabledUnlessExplicitlyFalse } from '@/lib/utils';
 import { supportsDaemonFeature, type DaemonFeature } from '@/lib/daemonCapabilities';
@@ -98,6 +105,8 @@ const buildAdminNavigationItems = (
     const items: NavigationItem[] = [
         {
             id: 'admin-dashboard',
+            hub: 'home',
+            description: t('navigation.descriptions.admin-dashboard'),
             name: t('navigation.items.adminHome'),
             title: t('navigation.items.adminHome'),
             url: '/admin',
@@ -121,6 +130,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-kpi-analytics',
+            hub: 'home',
+            description: t('navigation.descriptions.admin-kpi-analytics'),
             name: t('navigation.items.analytics'),
             title: t('navigation.items.analytics'),
             url: '/admin/analytics',
@@ -133,6 +144,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-users',
+            hub: 'users',
+            description: t('navigation.descriptions.admin-users'),
             name: t('navigation.items.users'),
             title: t('navigation.items.users'),
             url: '/admin/users',
@@ -144,6 +157,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-roles',
+            hub: 'users',
+            description: t('navigation.descriptions.admin-roles'),
             name: t('navigation.items.roles'),
             title: t('navigation.items.roles'),
             url: '/admin/roles',
@@ -155,6 +170,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-api-keys',
+            hub: 'users',
+            description: t('navigation.descriptions.admin-api-keys'),
             name: t('navigation.items.apiKeys'),
             title: t('navigation.items.apiKeys'),
             url: '/admin/api-keys',
@@ -166,6 +183,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-oidc-providers',
+            hub: 'users',
+            description: t('navigation.descriptions.admin-oidc-providers'),
             name: t('navigation.items.oidcProviders'),
             title: t('navigation.items.oidcProviders'),
             url: '/admin/oidc-providers',
@@ -176,7 +195,22 @@ const buildAdminNavigationItems = (
             group: 'users',
         },
         {
+            id: 'admin-oauth-role-mappings',
+            hub: 'users',
+            description: t('navigation.descriptions.admin-oauth-role-mappings'),
+            name: t('navigation.items.oauthRoleMappings'),
+            title: t('navigation.items.oauthRoleMappings'),
+            url: '/admin/oauth-role-mappings',
+            icon: GitBranch,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_SETTINGS_VIEW,
+            group: 'users',
+        },
+        {
             id: 'admin-ldap-providers',
+            hub: 'users',
+            description: t('navigation.descriptions.admin-ldap-providers'),
             name: t('navigation.items.ldapProviders'),
             title: t('navigation.items.ldapProviders'),
             url: '/admin/ldap-providers',
@@ -188,6 +222,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-servers',
+            hub: 'servers',
+            description: t('navigation.descriptions.admin-servers'),
             module: 'game',
             name: t('navigation.items.servers'),
             title: t('navigation.items.servers'),
@@ -200,11 +236,27 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-inactive-servers',
+            hub: 'servers',
+            description: t('navigation.descriptions.admin-inactive-servers'),
             module: 'game',
             name: t('navigation.items.inactiveServers'),
             title: t('navigation.items.inactiveServers'),
             url: '/admin/inactive-servers',
             icon: Hourglass,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_SERVERS_VIEW,
+            group: 'servers',
+        },
+        {
+            id: 'admin-server-bandwidth',
+            hub: 'servers',
+            description: t('navigation.descriptions.admin-server-bandwidth'),
+            module: 'game',
+            name: t('navigation.items.serverBandwidth'),
+            title: t('navigation.items.serverBandwidth'),
+            url: '/admin/server-bandwidth',
+            icon: Network,
             isActive: false,
             category: 'admin',
             permission: Permissions.ADMIN_SERVERS_VIEW,
@@ -236,6 +288,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-backup-schedules',
+            hub: 'backups',
+            description: t('navigation.descriptions.admin-backup-schedules'),
             module: 'game',
             name: t('navigation.items.backupSchedules'),
             title: t('navigation.items.backupSchedules'),
@@ -248,6 +302,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-wings-backups',
+            hub: 'backups',
+            description: t('navigation.descriptions.admin-wings-backups'),
             module: 'game',
             name: t('navigation.items.wingsBackups'),
             title: t('navigation.items.wingsBackups'),
@@ -259,7 +315,23 @@ const buildAdminNavigationItems = (
             group: 'servers',
         },
         {
+            id: 'admin-server-backups',
+            hub: 'backups',
+            description: t('navigation.descriptions.admin-server-backups'),
+            module: 'game',
+            name: t('navigation.items.serverBackups'),
+            title: t('navigation.items.serverBackups'),
+            url: '/admin/server-backups',
+            icon: ArchiveRestore,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_BACKUPS_VIEW,
+            group: 'servers',
+        },
+        {
             id: 'admin-locations',
+            hub: 'nodes',
+            description: t('navigation.descriptions.admin-locations'),
             name: t('navigation.items.locations'),
             title: t('navigation.items.locations'),
             url: '/admin/locations',
@@ -271,6 +343,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-nodes',
+            hub: 'nodes',
+            description: t('navigation.descriptions.admin-nodes'),
             module: 'game',
             name: t('navigation.items.nodes'),
             title: t('navigation.items.nodes'),
@@ -283,6 +357,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-health',
+            hub: 'monitoring',
+            description: t('navigation.descriptions.admin-health'),
             name: t('navigation.items.health'),
             title: t('navigation.items.health'),
             url: '/admin/health',
@@ -294,6 +370,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-observability',
+            hub: 'monitoring',
+            description: t('navigation.descriptions.admin-observability'),
             name: t('navigation.items.observability'),
             title: t('navigation.items.observability'),
             url: '/admin/observability',
@@ -305,6 +383,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-nodes-status',
+            hub: 'nodes',
+            description: t('navigation.descriptions.admin-nodes-status'),
             module: 'game',
             name: t('navigation.items.nodeStatus'),
             title: t('navigation.items.nodeStatus'),
@@ -317,6 +397,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-vds-nodes',
+            hub: 'vds',
+            description: t('navigation.descriptions.admin-vds-nodes'),
             module: 'vds',
             name: t('navigation.items.vdsNodes'),
             title: t('navigation.items.vdsNodes'),
@@ -328,7 +410,23 @@ const buildAdminNavigationItems = (
             group: 'infrastructure',
         },
         {
+            id: 'admin-vds-locations',
+            hub: 'vds',
+            description: t('navigation.descriptions.admin-vds-locations'),
+            module: 'vds',
+            name: t('navigation.items.locations'),
+            title: t('navigation.items.locations'),
+            url: '/admin/vds-nodes/locations',
+            icon: Globe,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_LOCATIONS_VIEW,
+            group: 'infrastructure',
+        },
+        {
             id: 'admin-vds-isos',
+            hub: 'vds',
+            description: t('navigation.descriptions.admin-vds-isos'),
             module: 'vds',
             name: t('navigation.items.vdsIsos'),
             title: t('navigation.items.vdsIsos'),
@@ -341,6 +439,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-web-nodes',
+            hub: 'webhosting',
+            description: t('navigation.descriptions.admin-web-nodes'),
             module: 'web',
             name: t('navigation.items.webNodes'),
             title: t('navigation.items.webNodes'),
@@ -352,7 +452,37 @@ const buildAdminNavigationItems = (
             group: 'infrastructure',
         },
         {
+            id: 'admin-web-locations',
+            hub: 'webhosting',
+            description: t('navigation.descriptions.admin-web-locations'),
+            module: 'web',
+            name: t('navigation.items.locations'),
+            title: t('navigation.items.locations'),
+            url: '/admin/web-nodes/locations',
+            icon: Globe,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_LOCATIONS_VIEW,
+            group: 'infrastructure',
+        },
+        {
+            id: 'admin-web-database-hosts',
+            hub: 'webhosting',
+            description: t('navigation.descriptions.admin-web-database-hosts'),
+            module: 'web',
+            name: t('navigation.items.databaseHosts'),
+            title: t('navigation.items.databaseHosts'),
+            url: '/admin/web-nodes/databases',
+            icon: Database,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_DATABASES_VIEW,
+            group: 'infrastructure',
+        },
+        {
             id: 'admin-mail-hosts',
+            hub: 'webhosting',
+            description: t('navigation.descriptions.admin-mail-hosts'),
             module: 'web',
             name: t('navigation.items.mailHosts'),
             title: t('navigation.items.mailHosts'),
@@ -365,6 +495,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-dns-hosts',
+            hub: 'webhosting',
+            description: t('navigation.descriptions.admin-dns-hosts'),
             module: 'web',
             name: t('navigation.items.dnsHosts'),
             title: t('navigation.items.dnsHosts'),
@@ -377,6 +509,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-hosting-packages',
+            hub: 'webhosting',
+            description: t('navigation.descriptions.admin-hosting-packages'),
             module: 'web',
             name: t('navigation.items.hostingPackages'),
             title: t('navigation.items.hostingPackages'),
@@ -389,6 +523,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-mounts',
+            hub: 'nodes',
+            description: t('navigation.descriptions.admin-mounts'),
             module: 'game',
             name: t('navigation.items.mounts'),
             title: t('navigation.items.mounts'),
@@ -400,7 +536,37 @@ const buildAdminNavigationItems = (
             group: 'infrastructure',
         },
         {
+            id: 'admin-devices',
+            hub: 'nodes',
+            description: t('navigation.descriptions.admin-devices'),
+            module: 'game',
+            name: t('navigation.items.devices'),
+            title: t('navigation.items.devices'),
+            url: '/admin/devices',
+            icon: Cpu,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_NODES_VIEW,
+            group: 'infrastructure',
+        },
+        {
+            id: 'admin-private-networks',
+            hub: 'nodes',
+            description: t('navigation.descriptions.admin-private-networks'),
+            module: 'game',
+            name: t('navigation.items.privateNetworks'),
+            title: t('navigation.items.privateNetworks'),
+            url: '/admin/private-networks',
+            icon: Network,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_NODES_VIEW,
+            group: 'infrastructure',
+        },
+        {
             id: 'admin-node-databases',
+            hub: 'nodes',
+            description: t('navigation.descriptions.admin-node-databases'),
             name: t('navigation.items.nodeDatabases'),
             title: t('navigation.items.nodeDatabases'),
             url: '/admin/databases/nodes',
@@ -412,6 +578,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-realms',
+            hub: 'templates',
+            description: t('navigation.descriptions.admin-realms'),
             module: 'game',
             name: t('navigation.items.realms'),
             title: t('navigation.items.realms'),
@@ -424,6 +592,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-spells',
+            hub: 'templates',
+            description: t('navigation.descriptions.admin-spells'),
             module: 'game',
             name: t('navigation.items.spells'),
             title: t('navigation.items.spells'),
@@ -435,7 +605,37 @@ const buildAdminNavigationItems = (
             group: 'templates',
         },
         {
+            id: 'admin-spell-configurations',
+            hub: 'templates',
+            description: t('navigation.descriptions.admin-spell-configurations'),
+            module: 'game',
+            name: t('navigation.items.spellConfigurations'),
+            title: t('navigation.items.spellConfigurations'),
+            url: '/admin/spell-configurations',
+            icon: SlidersHorizontal,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_SPELLS_VIEW,
+            group: 'templates',
+        },
+        {
+            id: 'admin-spell-repositories',
+            hub: 'templates',
+            description: t('navigation.descriptions.admin-spell-repositories'),
+            module: 'game',
+            name: t('navigation.items.spellRepositories'),
+            title: t('navigation.items.spellRepositories'),
+            url: '/admin/spell-repositories',
+            icon: FolderGit2,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_SPELLS_VIEW,
+            group: 'templates',
+        },
+        {
             id: 'admin-webplates',
+            hub: 'templates',
+            description: t('navigation.descriptions.admin-webplates'),
             module: 'web',
             name: t('navigation.items.webPlates'),
             title: t('navigation.items.webPlates'),
@@ -448,6 +648,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-notifications',
+            hub: 'support',
+            description: t('navigation.descriptions.admin-notifications'),
             name: t('navigation.items.announcements'),
             title: t('navigation.items.announcements'),
             url: '/admin/notifications',
@@ -459,6 +661,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-featherzerotrust',
+            hub: 'security',
+            description: t('navigation.descriptions.admin-featherzerotrust'),
             name: t('navigation.items.zeroTrust'),
             title: t('navigation.items.zeroTrust'),
             url: '/admin/featherzerotrust',
@@ -470,6 +674,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-rate-limits',
+            hub: 'security',
+            description: t('navigation.descriptions.admin-rate-limits'),
             name: t('navigation.items.rateLimits'),
             title: t('navigation.items.rateLimits'),
             url: '/admin/rate-limits',
@@ -481,6 +687,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-security-center',
+            hub: 'security',
+            description: t('navigation.descriptions.admin-security-center'),
             name: t('navigation.items.securityCenter'),
             title: t('navigation.items.securityCenter'),
             url: '/admin/security',
@@ -492,6 +700,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-blocked-ips',
+            hub: 'security',
+            description: t('navigation.descriptions.admin-blocked-ips'),
             name: t('navigation.items.blockedIps'),
             title: t('navigation.items.blockedIps'),
             url: '/admin/blocked-ips',
@@ -503,6 +713,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-blocked-email-domains',
+            hub: 'security',
+            description: t('navigation.descriptions.admin-blocked-email-domains'),
             name: t('navigation.items.blockedEmailDomains'),
             title: t('navigation.items.blockedEmailDomains'),
             url: '/admin/blocked-email-domains',
@@ -514,6 +726,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-abuseipdb',
+            hub: 'security',
+            description: t('navigation.descriptions.admin-abuseipdb'),
             name: t('navigation.items.abuseipdb'),
             title: t('navigation.items.abuseipdb'),
             url: '/admin/abuseipdb',
@@ -525,6 +739,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-settings-general',
+            hub: 'settings',
+            description: t('navigation.descriptions.admin-settings-general'),
             name: t('navigation.items.settings'),
             title: t('navigation.items.settings'),
             url: '/admin/settings',
@@ -536,6 +752,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-mail-templates',
+            hub: 'settings',
+            description: t('navigation.descriptions.admin-mail-templates'),
             name: t('navigation.items.mailTemplates'),
             title: t('navigation.items.mailTemplates'),
             url: '/admin/mail-templates',
@@ -547,6 +765,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-images',
+            hub: 'settings',
+            description: t('navigation.descriptions.admin-images'),
             name: t('navigation.items.images'),
             title: t('navigation.items.images'),
             url: '/admin/images',
@@ -558,6 +778,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-subdomains',
+            hub: 'settings',
+            description: t('navigation.descriptions.admin-subdomains'),
             module: 'game',
             name: t('navigation.items.subdomains'),
             title: t('navigation.items.subdomains'),
@@ -570,6 +792,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-translations',
+            hub: 'settings',
+            description: t('navigation.descriptions.admin-translations'),
             name: t('navigation.items.translations'),
             title: t('navigation.items.translations'),
             url: '/admin/translations',
@@ -581,6 +805,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-feathercloud-ai-agent',
+            hub: 'settings',
+            description: t('navigation.descriptions.admin-feathercloud-ai-agent'),
             name: t('navigation.items.aiAgent'),
             title: t('navigation.items.aiAgent'),
             url: '/admin/featherpanel-ai-agent',
@@ -592,6 +818,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-plugins',
+            hub: 'extensions',
+            description: t('navigation.descriptions.admin-plugins'),
             name: t('navigation.items.plugins'),
             title: t('navigation.items.plugins'),
             url: '/admin/plugins',
@@ -603,6 +831,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-updates',
+            hub: 'maintenance',
+            description: t('navigation.descriptions.admin-updates'),
             name: t('navigation.items.updates'),
             title: t('navigation.items.updates'),
             url: '/admin/updates',
@@ -614,6 +844,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-storage-sense',
+            hub: 'maintenance',
+            description: t('navigation.descriptions.admin-storage-sense'),
             name: t('navigation.items.storageSense'),
             title: t('navigation.items.storageSense'),
             url: '/admin/storage-sense',
@@ -658,6 +890,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-webhooks',
+            hub: 'extensions',
+            description: t('navigation.descriptions.admin-webhooks'),
             name: t('navigation.items.webhooks'),
             title: t('navigation.items.webhooks'),
             url: '/admin/webhooks',
@@ -669,6 +903,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-audit-log',
+            hub: 'monitoring',
+            description: t('navigation.descriptions.admin-audit-log'),
             name: t('navigation.items.auditLog'),
             title: t('navigation.items.auditLog'),
             url: '/admin/audit-log',
@@ -680,6 +916,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-logs',
+            hub: 'monitoring',
+            description: t('navigation.descriptions.admin-logs'),
             name: t('navigation.items.logViewer'),
             title: t('navigation.items.logViewer'),
             url: '/admin/logs',
@@ -691,6 +929,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-database-management',
+            hub: 'maintenance',
+            description: t('navigation.descriptions.admin-database-management'),
             name: t('navigation.items.databaseManagement'),
             title: t('navigation.items.databaseManagement'),
             url: '/admin/databases/management',
@@ -702,6 +942,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-pterodactyl-importer',
+            hub: 'maintenance',
+            description: t('navigation.descriptions.admin-pterodactyl-importer'),
             module: 'game',
             name: t('navigation.items.pterodactylImporter'),
             title: t('navigation.items.pterodactylImporter'),
@@ -714,6 +956,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-support',
+            hub: 'maintenance',
+            description: t('navigation.descriptions.admin-support'),
             name: t('navigation.items.support'),
             title: t('navigation.items.support'),
             url: '/admin/support',
@@ -725,6 +969,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-myfeatherpanel-cloud',
+            hub: 'feathercloud',
+            description: t('navigation.descriptions.admin-myfeatherpanel-cloud'),
             name: t('navigation.items.cloudConnections'),
             title: t('navigation.items.cloudConnections'),
             url: '/admin/cloud-management',
@@ -736,6 +982,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-myfeatherpanel-premium',
+            hub: 'feathercloud',
+            description: t('navigation.descriptions.admin-myfeatherpanel-premium'),
             name: t('navigation.items.featherpanelPremium'),
             title: t('navigation.items.featherpanelPremium'),
             url: '/admin/featherpanel-premium',
@@ -747,6 +995,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-myfeatherpanel-marketplace',
+            hub: 'feathercloud',
+            description: t('navigation.descriptions.admin-myfeatherpanel-marketplace'),
             name: t('navigation.items.panelMarketplace'),
             title: t('navigation.items.panelMarketplace'),
             url: '/admin/feathercloud/marketplace',
@@ -758,6 +1008,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-myfeatherpanel-report-issue',
+            hub: 'feathercloud',
+            description: t('navigation.descriptions.admin-myfeatherpanel-report-issue'),
             name: t('navigation.items.reportIssue'),
             title: t('navigation.items.reportIssue'),
             url: '/admin/feathercloud/issues',
@@ -769,6 +1021,8 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-myfeatherpanel-suggest',
+            hub: 'feathercloud',
+            description: t('navigation.descriptions.admin-myfeatherpanel-suggest'),
             name: t('navigation.items.suggestFeature'),
             title: t('navigation.items.suggestFeature'),
             url: '/admin/feathercloud/suggestions',
@@ -783,6 +1037,8 @@ const buildAdminNavigationItems = (
             ? [
                   {
                       id: 'admin-builder-studio',
+                      hub: 'developer',
+                      description: t('navigation.descriptions.admin-builder-studio'),
                       name: t('navigation.items.builderStudio'),
                       title: t('navigation.items.builderStudio'),
                       url: '/admin/builder',
@@ -794,6 +1050,8 @@ const buildAdminNavigationItems = (
                   },
                   {
                       id: 'admin-dev-plugins',
+                      hub: 'developer',
+                      description: t('navigation.descriptions.admin-dev-plugins'),
                       name: t('navigation.items.devPlugins'),
                       title: t('navigation.items.devPlugins'),
                       url: '/admin/dev/plugins',
@@ -805,6 +1063,8 @@ const buildAdminNavigationItems = (
                   },
                   {
                       id: 'admin-dev-console',
+                      hub: 'developer',
+                      description: t('navigation.descriptions.admin-dev-console'),
                       name: t('navigation.items.console'),
                       title: t('navigation.items.console'),
                       url: '/admin/dev/console',
@@ -821,6 +1081,8 @@ const buildAdminNavigationItems = (
     if (isEnabled(settings?.knowledgebase_enabled)) {
         items.push({
             id: 'admin-knowledgebase',
+            hub: 'support',
+            description: t('navigation.descriptions.admin-knowledgebase'),
             name: t('navigation.items.knowledgebase'),
             title: t('navigation.items.knowledgebase'),
             url: '/admin/knowledgebase/categories',
@@ -837,6 +1099,8 @@ const buildAdminNavigationItems = (
         items.push(
             {
                 id: 'admin-tickets',
+                hub: 'support',
+                description: t('navigation.descriptions.admin-tickets'),
                 name: t('navigation.items.tickets'),
                 title: t('navigation.items.tickets'),
                 url: '/admin/tickets',
@@ -848,9 +1112,12 @@ const buildAdminNavigationItems = (
             },
             {
                 id: 'ticket-configs',
+                hub: 'support',
+                description: t('navigation.descriptions.ticket-configs'),
                 name: t('navigation.items.ticketConfigs'),
                 title: t('navigation.items.ticketConfigs'),
-                url: '/admin/tickets/configs',
+                // No page of its own: the tab opens the first settings page (categories, priorities, statuses).
+                url: '/admin/tickets/categories',
                 icon: Ticket,
                 isActive: false,
                 category: 'admin',
@@ -859,6 +1126,8 @@ const buildAdminNavigationItems = (
                 children: [
                     {
                         id: 'admin-ticket-categories',
+                        hub: 'support',
+                        description: t('navigation.descriptions.admin-ticket-categories'),
                         name: t('navigation.items.ticketCategories'),
                         title: t('navigation.items.ticketCategories'),
                         url: '/admin/tickets/categories',
@@ -870,6 +1139,8 @@ const buildAdminNavigationItems = (
                     },
                     {
                         id: 'admin-ticket-priorities',
+                        hub: 'support',
+                        description: t('navigation.descriptions.admin-ticket-priorities'),
                         name: t('navigation.items.ticketPriorities'),
                         title: t('navigation.items.ticketPriorities'),
                         url: '/admin/tickets/priorities',
@@ -881,6 +1152,8 @@ const buildAdminNavigationItems = (
                     },
                     {
                         id: 'admin-ticket-statuses',
+                        hub: 'support',
+                        description: t('navigation.descriptions.admin-ticket-statuses'),
                         name: t('navigation.items.ticketStatuses'),
                         title: t('navigation.items.ticketStatuses'),
                         url: '/admin/tickets/statuses',
@@ -963,8 +1236,25 @@ export const getServerNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'management',
+            hub: 'activity',
             permission: 'activity.read',
         },
+        ...(isEnabledUnlessExplicitlyFalse(settings?.server_crash_history_enabled)
+            ? [
+                  {
+                      id: 'server-crashes',
+                      name: t('navigation.items.crashHistory'),
+                      title: t('navigation.items.crashHistory'),
+                      url: `/server/${serverUuid}/crashes`,
+                      icon: History,
+                      isActive: false,
+                      category: 'server' as const,
+                      group: 'management',
+                      hub: 'activity',
+                      permission: 'control.console',
+                  },
+              ]
+            : []),
 
         {
             id: 'server-files',
@@ -1029,6 +1319,7 @@ export const getServerNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'automation',
+            hub: 'automation',
             permission: 'schedule.read',
         });
     }
@@ -1043,6 +1334,7 @@ export const getServerNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'automation',
+            hub: 'automation',
             permission: 'schedule.read',
         });
     }
@@ -1094,6 +1386,7 @@ export const getServerNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'networking',
+            hub: 'network',
             permission: 'allocation.read',
         },
     );
@@ -1108,6 +1401,7 @@ export const getServerNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'networking',
+            hub: 'network',
             permission: 'firewall.read',
         });
     }
@@ -1122,6 +1416,7 @@ export const getServerNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'networking',
+            hub: 'network',
             permission: 'proxy.read',
         });
     }
@@ -1136,7 +1431,22 @@ export const getServerNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'networking',
+            hub: 'network',
             permission: 'settings.reinstall',
+        });
+    }
+
+    if (isEnabledUnlessExplicitlyFalse(settings?.server_bandwidth_enabled) && supports('bandwidth')) {
+        items.push({
+            id: 'server-bandwidth',
+            name: t('navigation.items.bandwidth'),
+            title: t('navigation.items.bandwidth'),
+            url: `/server/${serverUuid}/bandwidth`,
+            icon: Activity,
+            isActive: false,
+            category: 'server',
+            group: 'networking',
+            hub: 'network',
         });
     }
 
@@ -1150,6 +1460,7 @@ export const getServerNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'networking',
+            hub: 'network',
             permission: 'subdomain.manage',
         });
     }
@@ -1182,6 +1493,7 @@ const buildMainNavigationItems = (
         },
         {
             id: 'servers',
+            hub: 'servers',
             module: 'game',
             name: t('navigation.items.servers'),
             title: t('navigation.items.servers'),
@@ -1213,8 +1525,49 @@ const buildMainNavigationItems = (
             category: 'main',
             group: 'overview',
         },
+        ...(isEnabledUnlessExplicitlyFalse(settings?.teams_enabled)
+            ? [
+                  {
+                      id: 'teams',
+                      hub: 'servers',
+                      module: 'game' as const,
+                      name: t('navigation.items.teams'),
+                      title: t('navigation.items.teams'),
+                      url: '/dashboard/teams',
+                      icon: Users,
+                      isActive: false,
+                      category: 'main' as const,
+                      group: 'overview',
+                  },
+              ]
+            : []),
+        {
+            id: 'private-networks',
+            hub: 'servers',
+            module: 'game',
+            name: t('navigation.items.privateNetworks'),
+            title: t('navigation.items.privateNetworks'),
+            url: '/dashboard/networks',
+            icon: Network,
+            isActive: false,
+            category: 'main',
+            group: 'overview',
+        },
+        {
+            id: 'kept-backups',
+            hub: 'servers',
+            module: 'game',
+            name: t('navigation.items.keptBackups'),
+            title: t('navigation.items.keptBackups'),
+            url: '/dashboard/kept-backups',
+            icon: Archive,
+            isActive: false,
+            category: 'main',
+            group: 'overview',
+        },
         {
             id: 'account',
+            hub: 'account',
             name: t('navigation.items.account'),
             title: t('navigation.items.account'),
             url: '/dashboard/account',
@@ -1225,10 +1578,22 @@ const buildMainNavigationItems = (
         },
         {
             id: 'preferences',
+            hub: 'account',
             name: t('navigation.items.preferences'),
             title: t('appearance.settingsMenuTitle'),
             url: '/dashboard/preferences',
             icon: Palette,
+            isActive: false,
+            category: 'main',
+            group: 'account',
+        },
+        {
+            id: 'open-source',
+            hub: 'account',
+            name: t('navigation.items.openSource'),
+            title: t('openSource.title'),
+            url: '/dashboard/open-source',
+            icon: Code2,
             isActive: false,
             category: 'main',
             group: 'account',
@@ -1288,7 +1653,10 @@ const buildMainNavigationItems = (
         });
     }
 
-    if (isEnabled(settings?.status_page_enabled)) {
+    if (
+        isEnabled(settings?.status_page_enabled) &&
+        isEnabledUnlessExplicitlyFalse(settings?.user_node_viewer_enabled)
+    ) {
         items.push({
             id: 'status',
             name: t('navigation.items.status'),
@@ -1341,6 +1709,7 @@ export const getVdsNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'files',
+            hub: 'backups',
             permission: 'backup',
         },
         {
@@ -1352,6 +1721,7 @@ export const getVdsNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'files',
+            hub: 'backups',
             permission: 'snapshot',
         },
         {
@@ -1374,6 +1744,7 @@ export const getVdsNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'configuration',
+            hub: 'network',
         },
         {
             id: 'vds-firewall',
@@ -1384,6 +1755,7 @@ export const getVdsNavigationItems = (
             isActive: false,
             category: 'server',
             group: 'configuration',
+            hub: 'network',
             permission: 'firewall',
         },
         {
@@ -1394,7 +1766,7 @@ export const getVdsNavigationItems = (
             icon: CalendarClock,
             isActive: false,
             category: 'server',
-            group: 'automation',
+            group: 'management',
             permission: 'schedules',
         },
         ...(isQemu
@@ -1461,6 +1833,7 @@ export const getWebSpaceNavigationItems = (t: TFunction, uuidShort: string): Nav
             isActive: false,
             category: 'server',
             group: 'management',
+            hub: 'insights',
             permission: 'activity.read',
         },
         {
@@ -1505,6 +1878,7 @@ export const getWebSpaceNavigationItems = (t: TFunction, uuidShort: string): Nav
             isActive: false,
             category: 'server',
             group: 'management',
+            hub: 'insights',
             permission: 'activity.read',
         },
         {
@@ -1516,6 +1890,7 @@ export const getWebSpaceNavigationItems = (t: TFunction, uuidShort: string): Nav
             isActive: false,
             category: 'server',
             group: 'management',
+            hub: 'insights',
             permission: 'activity.read',
         },
         {
@@ -1537,7 +1912,7 @@ export const getWebSpaceNavigationItems = (t: TFunction, uuidShort: string): Nav
             icon: Calendar,
             isActive: false,
             category: 'server',
-            group: 'automation',
+            group: 'management',
             permission: 'schedule.read',
         },
         {
@@ -1559,7 +1934,7 @@ export const getWebSpaceNavigationItems = (t: TFunction, uuidShort: string): Nav
             icon: Globe,
             isActive: false,
             category: 'server',
-            group: 'networking',
+            group: 'configuration',
             permission: 'settings.read',
         },
         {
@@ -1582,6 +1957,7 @@ export const getWebSpaceNavigationItems = (t: TFunction, uuidShort: string): Nav
             isActive: false,
             category: 'server',
             group: 'networking',
+            hub: 'security',
             permission: 'settings.read',
         },
         {
@@ -1593,6 +1969,7 @@ export const getWebSpaceNavigationItems = (t: TFunction, uuidShort: string): Nav
             isActive: false,
             category: 'server',
             group: 'networking',
+            hub: 'security',
             permission: 'settings.read',
         },
         {

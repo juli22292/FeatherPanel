@@ -56,6 +56,18 @@ backend/tests/*
 !backend/tests/Mail/*.php
 !backend/tests/Plugins/
 !backend/tests/Plugins/*.php
+!backend/tests/Services/
+!backend/tests/Services/*.php
+!backend/tests/Services/Placement/
+!backend/tests/Services/Placement/*.php
+!backend/tests/Services/Spells/
+!backend/tests/Services/Spells/*.php
+!backend/tests/Vm/
+!backend/tests/Vm/*.php
+!backend/tests/Teams/
+!backend/tests/Teams/*.php
+!backend/tests/FeatherProxy/
+!backend/tests/FeatherProxy/*.php
 !backend/tests/fixtures/
 !backend/tests/fixtures/**
 runner/async-runner.out
@@ -86,3 +98,12 @@ cli/dist/
 # Local environment files hold passwords; only the *.example files are tracked.
 /.env
 deploy/demo/.env
+!backend/tests/Helpers/
+backend/tests/Helpers/*
+!backend/tests/Helpers/StepUpAuthTest.php
+!backend/tests/Helpers/SubuserPermissionCheckerTest.php
+!backend/tests/Middleware/
+backend/tests/Middleware/*
+!backend/tests/Middleware/AdminMiddlewareErrorPayloadTest.php
+!backend/tests/Middleware/ApiClientPublicKeyAuthTest.php
+!backend/tests/Middleware/NodeVisibilityRestrictedAdminTest.php

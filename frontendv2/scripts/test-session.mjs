@@ -44,11 +44,9 @@ function sessionEnvironment(pathname = '/server/test/console') {
             if (!before || deps.some((dep, i) => !Object.is(dep, before.deps[i]))) slots[index] = { deps, fn };
             return slots[index].fn;
         },
-        useMemo(factory, deps) {
+        useMemo(fn, deps) {
             const index = cursor++, before = slots[index];
-            if (!before || deps.some((dep, i) => !Object.is(dep, before.deps[i]))) {
-                slots[index] = { deps, value: factory() };
-            }
+            if (!before || deps.some((dep, i) => !Object.is(dep, before.deps[i]))) slots[index] = { deps, value: fn() };
             return slots[index].value;
         },
         useEffect: hookEffect, useLayoutEffect: hookEffect,

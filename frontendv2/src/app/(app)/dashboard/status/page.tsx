@@ -22,14 +22,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
     RefreshCw,
     Server as ServerIcon,
-    Check,
     AlertTriangle,
     Cpu,
     MemoryStick,
     HardDrive,
     Search,
     ChevronDown,
-    LayoutGrid,
     Users,
     Activity,
     Wrench,
@@ -47,6 +45,7 @@ import { formatMemory, formatDisk } from '@/lib/server-utils';
 import { isModuleEnabled } from '@/lib/modules';
 import Permissions from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { ErrorState } from '@/components/featherui/ErrorState';
 
 import { Button } from '@/components/featherui/Button';
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +54,8 @@ import { Input } from '@/components/featherui/Input';
 import { NodeServersList, type NodeStatusServer } from '@/components/admin/NodeServersList';
 import { NodesMapDynamic, type NodesMapNode } from '@/components/admin/nodes-map/NodesMapDynamic';
 import { Sensitive } from '@/components/common/Sensitive';
+import { StatBand, type StatBandItem } from '@/components/featherui/StatBand';
+import { StatusDot } from '@/components/featherui/DataTable';
 
 interface NodeEntry {
     id: number;
@@ -125,6 +126,13 @@ interface StatusData {
     };
 }
 
+/** Meter colour by load: calm until it starts to matter. */
+function usageTone(percent: number): string {
+    if (percent >= 90) return 'bg-red-500';
+    if (percent >= 75) return 'bg-amber-500';
+    return 'bg-emerald-500';
+}
+
 function InfraNodesSection({
     title,
     summary,
@@ -141,7 +149,7 @@ function InfraNodesSection({
     return (
         <div className='space-y-3'>
             <div className='flex flex-wrap items-end justify-between gap-2 pt-2'>
-                <h2 className='text-lg font-bold tracking-tight md:text-xl'>{title}</h2>
+                <h2 className='text-lg font-semibold tracking-tight md:text-xl'>{title}</h2>
                 <p className='text-muted-foreground text-xs'>
                     {t('dashboard.status.infraSummary', {
                         total: String(summary.total),
@@ -151,16 +159,14 @@ function InfraNodesSection({
                 </p>
             </div>
             {list.length > 0 ? (
-                <div className='fp-surface divide-border/40 divide-y overflow-hidden rounded-xl border'>
+                <div className='fp-surface divide-border/40 divide-y overflow-hidden rounded-lg border'>
                     {list.map((node) => (
                         <div key={node.id} className='flex items-center justify-between gap-3 p-4'>
                             <div className='min-w-0'>
                                 <div className='flex flex-wrap items-center gap-2'>
-                                    <span className='truncate font-bold'>{node.name}</span>
+                                    <span className='truncate font-semibold'>{node.name}</span>
                                     {node.flag_code && (
-                                        <span className='text-muted-foreground text-xs uppercase'>
-                                            {node.flag_code}
-                                        </span>
+                                        <span className='text-muted-foreground text-xs'>{node.flag_code}</span>
                                     )}
                                 </div>
                                 {node.location_name && (
@@ -171,23 +177,17 @@ function InfraNodesSection({
                                 {node.latency_ms != null && (
                                     <span className='text-muted-foreground text-xs'>{node.latency_ms} ms</span>
                                 )}
-                                <Badge
-                                    className={
-                                        node.status === 'healthy'
-                                            ? 'bg-green-500/10 text-green-500'
-                                            : 'bg-red-500/10 text-red-500'
-                                    }
-                                >
+                                <StatusDot tone={node.status === 'healthy' ? 'success' : 'danger'}>
                                     {node.status === 'healthy'
                                         ? t('dashboard.status.online')
                                         : t('dashboard.status.offline')}
-                                </Badge>
+                                </StatusDot>
                             </div>
                         </div>
                     ))}
                 </div>
             ) : (
-                <div className='fp-surface text-muted-foreground rounded-xl border p-6 text-sm'>
+                <div className='fp-surface text-muted-foreground rounded-lg border p-6 text-sm'>
                     {t('dashboard.status.noInfraNodes')}
                 </div>
             )}
@@ -235,11 +235,11 @@ function NodeExpandedDetail({
                 {/* CPU */}
                 <div className='space-y-2'>
                     <div className='flex items-center justify-between'>
-                        <span className='text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase'>
+                        <span className='text-muted-foreground flex items-center gap-1.5 text-xs font-medium'>
                             <Cpu className='h-3.5 w-3.5' />
                             {t('dashboard.status.cpuUsage')}
                         </span>
-                        <span className='text-sm font-bold'>{cpuPct}%</span>
+                        <span className='text-sm font-semibold'>{cpuPct}%</span>
                     </div>
                     <ProgressBar value={cpuPct} color='bg-primary' />
                     {showRawValues && node.cpu_count != null && (
@@ -253,13 +253,13 @@ function NodeExpandedDetail({
                 {/* RAM */}
                 <div className='space-y-2'>
                     <div className='flex items-center justify-between'>
-                        <span className='text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase'>
+                        <span className='text-muted-foreground flex items-center gap-1.5 text-xs font-medium'>
                             <MemoryStick className='h-3.5 w-3.5' />
                             {t('dashboard.status.memory')}
                         </span>
-                        <span className='text-sm font-bold'>{ramPct}%</span>
+                        <span className='text-sm font-semibold'>{ramPct}%</span>
                     </div>
-                    <ProgressBar value={ramPct} color='bg-blue-500' />
+                    <ProgressBar value={ramPct} color='bg-sky-500' />
                     {showRawValues && node.utilization?.memory_total && (
                         <p className='text-muted-foreground text-xs'>
                             {formatMemory(node.utilization.memory_used || 0)} /{' '}
@@ -271,13 +271,13 @@ function NodeExpandedDetail({
                 {/* Disk */}
                 <div className='space-y-2'>
                     <div className='flex items-center justify-between'>
-                        <span className='text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase'>
+                        <span className='text-muted-foreground flex items-center gap-1.5 text-xs font-medium'>
                             <HardDrive className='h-3.5 w-3.5' />
                             {t('dashboard.status.disk')}
                         </span>
-                        <span className='text-sm font-bold'>{diskPct}%</span>
+                        <span className='text-sm font-semibold'>{diskPct}%</span>
                     </div>
-                    <ProgressBar value={diskPct} color='bg-green-500' />
+                    <ProgressBar value={diskPct} color='bg-emerald-500' />
                     {showRawValues && node.utilization?.disk_total && (
                         <p className='text-muted-foreground text-xs'>
                             {formatDisk(node.utilization.disk_used || 0)} / {formatDisk(node.utilization.disk_total)}
@@ -300,7 +300,7 @@ function NodeExpandedDetail({
             <div className='mt-4 flex flex-wrap items-center justify-between gap-3'>
                 <div className='flex flex-wrap items-center gap-4'>
                     {node.fqdn && (
-                        <span className='text-muted-foreground font-mono text-xs opacity-60'>
+                        <span className='text-muted-foreground font-mono text-xs'>
                             <Sensitive>{node.fqdn}</Sensitive>
                         </span>
                     )}
@@ -380,7 +380,7 @@ function StatusOverview({ pathname }: { pathname: string }) {
                 }
             } catch (err: unknown) {
                 // A disabled status page is a setting, not a failure: show the notice and stop polling.
-                if (getApiErrorCode(err) === 'STATUS_PAGE_DISABLED') {
+                if (getApiErrorCode(err) === 'STATUS_PAGE_DISABLED' || getApiErrorCode(err) === 'FEATURE_DISABLED') {
                     setDisabled(true);
                     return;
                 }
@@ -448,20 +448,94 @@ function StatusOverview({ pathname }: { pathname: string }) {
     //  Error
     if (error && !statusData) {
         return (
-            <div className='mx-auto max-w-4xl space-y-4 p-4 md:p-8'>
+            <div className={cn('space-y-6', isPublicStatusPage && 'mx-auto w-full max-w-7xl px-4 pt-8 pb-12 md:px-8')}>
+                <div>
+                    <h1 className='text-xl font-semibold tracking-tight sm:text-[1.375rem] sm:leading-8'>
+                        {t(isVds ? 'dashboard.status.vds' : 'dashboard.status.title')}
+                    </h1>
+                    <p className='text-muted-foreground mt-1 text-sm'>
+                        {t(isVds ? 'dashboard.status.vdsDescription' : 'dashboard.status.description')}
+                    </p>
+                </div>
                 {sectionNav}
-                <Alert variant='destructive'>
-                    <AlertTriangle className='h-4 w-4' />
-                    <AlertTitle>{t('dashboard.status.failedToLoadStatus')}</AlertTitle>
-                    <AlertDescription>{error}</AlertDescription>
-                </Alert>
-                <Button onClick={() => fetchNodes()}>{t('dashboard.status.tryAgain')}</Button>
+                <ErrorState
+                    title={t('dashboard.status.failedToLoadStatus')}
+                    message={error}
+                    onRetry={() => fetchNodes()}
+                />
             </div>
         );
     }
 
     const global = statusData?.data?.global;
     const total = statusData?.data?.total_servers;
+    const sections = [
+        { total: global?.total_nodes ?? 0, healthy: global?.healthy_nodes ?? 0 },
+        statusData?.show_web_nodes !== false ? statusData?.data?.web_nodes : undefined,
+        statusData?.show_vds_nodes !== false ? statusData?.data?.vds_nodes : undefined,
+    ];
+    const totalAll = sections.reduce((sum, x) => sum + (x?.total ?? 0), 0);
+    const healthyAll = sections.reduce((sum, x) => sum + (x?.healthy ?? 0), 0);
+    const overall: 'ok' | 'degraded' | 'down' = healthyAll >= totalAll ? 'ok' : healthyAll === 0 ? 'down' : 'degraded';
+    const pctOf = (used?: number, total?: number) => (total ? Math.round(((used || 0) / total) * 100) : null);
+    const memPct = pctOf(global?.used_memory, global?.total_memory);
+    const diskPct = pctOf(global?.used_disk, global?.total_disk);
+    // The VDS status reports only what its nodes answer, so every tile is shown only when its value is known.
+    const globalBand: StatBandItem[] = [
+        ...(global && global.total_nodes !== undefined
+            ? [
+                  {
+                      key: 'nodes',
+                      label: t('dashboard.status.healthyNodes'),
+                      icon: ServerIcon,
+                      value: `${global.healthy_nodes ?? 0} / ${global.total_nodes ?? 0}`,
+                      segments: { filled: global.healthy_nodes ?? 0, total: global.total_nodes ?? 0 },
+                      tone: (global.unhealthy_nodes ?? 0) > 0 ? 'danger' : 'default',
+                      sub:
+                          global.avg_cpu_percent !== undefined
+                              ? t('dashboard.status.band.cpu', {
+                                    percent: String(Math.round(global.avg_cpu_percent || 0)),
+                                })
+                              : undefined,
+                  } satisfies StatBandItem,
+              ]
+            : []),
+        ...(total !== undefined
+            ? [
+                  {
+                      key: 'servers',
+                      label: t(isVds ? 'dashboard.status.totalVirtualServers' : 'dashboard.status.totalServers'),
+                      icon: Activity,
+                      value: String(total ?? 0),
+                      sub: isVds ? undefined : t('dashboard.status.band.servers_hint'),
+                  } satisfies StatBandItem,
+              ]
+            : []),
+        ...(global?.total_memory !== undefined
+            ? [
+                  {
+                      key: 'memory',
+                      label: t('dashboard.status.globalMemoryUsage'),
+                      icon: MemoryStick,
+                      value: memPct === null ? '-' : `${memPct}%`,
+                      meter: memPct,
+                      sub: `${formatMemory(global.used_memory || 0)} / ${formatMemory(global.total_memory || 0)}`,
+                  } satisfies StatBandItem,
+              ]
+            : []),
+        ...(global?.total_disk !== undefined
+            ? [
+                  {
+                      key: 'disk',
+                      label: t('dashboard.status.globalDiskUsage'),
+                      icon: HardDrive,
+                      value: diskPct === null ? '-' : `${diskPct}%`,
+                      meter: diskPct,
+                      sub: `${formatDisk(global.used_disk || 0)} / ${formatDisk(global.total_disk || 0)}`,
+                  } satisfies StatBandItem,
+              ]
+            : []),
+    ];
 
     return (
         <div
@@ -476,33 +550,28 @@ function StatusOverview({ pathname }: { pathname: string }) {
             <div
                 className={cn(
                     'flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between',
-                    isPublicStatusPage &&
-                        'border-border/60 from-card via-card/90 to-primary/5 rounded-2xl border bg-linear-to-b p-5 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.65)] md:p-7',
+                    isPublicStatusPage && 'fp-surface rounded-lg border p-5 md:p-6',
                 )}
             >
                 <div>
                     <div className='mb-2 flex flex-wrap items-center gap-2'>
                         {isPublicStatusPage && (
-                            <Badge className='bg-primary/15 text-primary border-primary/20 border text-[10px] font-bold tracking-wide uppercase'>
+                            <Badge className='bg-primary/15 text-muted-foreground border-primary/20 border text-xs font-medium'>
                                 {t('public_portal.badges.public')}
                             </Badge>
                         )}
-                        <Badge className='border border-green-500/20 bg-green-500/15 text-[10px] font-bold tracking-wide text-green-500 uppercase'>
+                        <Badge className='border border-emerald-500/25 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-400'>
                             {t('public_portal.badges.live')}
                         </Badge>
                     </div>
-                    <h1 className='text-2xl font-bold tracking-tight md:text-3xl'>
+                    <h1 className='text-xl font-semibold tracking-tight sm:text-[1.375rem] sm:leading-8'>
                         {t(isVds ? 'dashboard.status.vds' : 'dashboard.status.title')}
                     </h1>
                     <p className='text-muted-foreground mt-1 text-sm'>
                         {t(isVds ? 'dashboard.status.vdsDescription' : 'dashboard.status.description')}
                     </p>
                 </div>
-                <Button
-                    onClick={manualRefresh}
-                    disabled={refreshing}
-                    className='bg-primary hover:bg-primary/90 text-primary-foreground w-full sm:w-auto'
-                >
+                <Button onClick={manualRefresh} disabled={refreshing} className='w-full sm:w-auto'>
                     <RefreshCw className={cn('mr-2 h-4 w-4', refreshing && 'animate-spin')} />
                     {refreshing ? t('dashboard.status.refreshing') : t('dashboard.status.refresh')}
                 </Button>
@@ -512,9 +581,52 @@ function StatusOverview({ pathname }: { pathname: string }) {
 
             <WidgetRenderer widgets={getWidgets('dashboard-status', 'after-header')} />
 
+            {statusData && totalAll > 0 && (
+                <section
+                    className={cn(
+                        'fp-surface flex items-center gap-3 rounded-lg border px-4 py-3.5 sm:px-5',
+                        overall === 'down' && 'border-red-500/30',
+                        overall === 'degraded' && 'border-amber-500/30',
+                    )}
+                    aria-live='polite'
+                >
+                    <span className='relative flex h-2.5 w-2.5 shrink-0'>
+                        {overall === 'ok' && (
+                            <span className='absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-40 motion-reduce:hidden' />
+                        )}
+                        <span
+                            className={cn(
+                                'relative inline-flex h-2.5 w-2.5 rounded-full',
+                                overall === 'ok' && 'bg-emerald-500',
+                                overall === 'degraded' && 'bg-amber-500',
+                                overall === 'down' && 'bg-red-500',
+                            )}
+                        />
+                    </span>
+                    <div className='min-w-0 flex-1'>
+                        <p className='text-sm font-semibold'>
+                            {overall === 'ok'
+                                ? t('dashboard.status.overall.ok')
+                                : overall === 'down'
+                                  ? t('dashboard.status.overall.down')
+                                  : t('dashboard.status.overall.degraded', {
+                                        count: String(totalAll - healthyAll),
+                                        total: String(totalAll),
+                                    })}
+                        </p>
+                        <p className='text-muted-foreground text-xs'>
+                            {t('dashboard.status.overall.sub', {
+                                healthy: String(healthyAll),
+                                total: String(totalAll),
+                            })}
+                        </p>
+                    </div>
+                </section>
+            )}
+
             {statusData?.maintenance?.enabled && (
-                <Alert className='border-amber-500/30 bg-amber-500/10'>
-                    <Wrench className='h-4 w-4 text-amber-500' />
+                <Alert variant='warning'>
+                    <Wrench />
                     <AlertTitle>{t('maintenance.title')}</AlertTitle>
                     <AlertDescription>
                         {statusData.maintenance.message || t('maintenance.defaultMessage')}
@@ -524,8 +636,10 @@ function StatusOverview({ pathname }: { pathname: string }) {
 
             {statusData?.show_incidents !== false && (statusData?.data?.incidents?.length || 0) > 0 && (
                 <div className='space-y-3'>
-                    <h2 className='text-lg font-bold tracking-tight md:text-xl'>{t('dashboard.status.incidents')}</h2>
-                    <div className='fp-surface divide-border/40 divide-y overflow-hidden rounded-xl border'>
+                    <h2 className='text-lg font-semibold tracking-tight md:text-xl'>
+                        {t('dashboard.status.incidents')}
+                    </h2>
+                    <div className='fp-surface divide-border/40 divide-y overflow-hidden rounded-lg border'>
                         {statusData?.data?.incidents?.map((incident) => (
                             <div
                                 key={incident.id}
@@ -533,7 +647,18 @@ function StatusOverview({ pathname }: { pathname: string }) {
                             >
                                 <div className='min-w-0'>
                                     <div className='flex flex-wrap items-center gap-2'>
-                                        <Badge className='bg-amber-500/10 text-amber-600'>{incident.type}</Badge>
+                                        <Badge
+                                            variant='outline'
+                                            className={
+                                                incident.severity === 'critical' ? 'text-red-600' : 'text-amber-600'
+                                            }
+                                        >
+                                            {t(`dashboard.status.incident_types.${incident.type}`, {
+                                                defaultValue:
+                                                    incident.type.charAt(0).toUpperCase() +
+                                                    incident.type.slice(1).replace(/_/g, ' '),
+                                            })}
+                                        </Badge>
                                         <span className='font-semibold'>{incident.node_name}</span>
                                     </div>
                                     <p className='text-muted-foreground mt-1 text-sm'>{incident.message}</p>
@@ -566,75 +691,7 @@ function StatusOverview({ pathname }: { pathname: string }) {
                 />
             )}
 
-            {/*  Global stat cards  */}
-            {(global || total !== undefined) && (
-                <div className='grid grid-cols-2 gap-3 md:grid-cols-4'>
-                    {global && (
-                        <>
-                            <div className='fp-surface flex items-center justify-between rounded-xl border p-4'>
-                                <div className='space-y-0.5'>
-                                    <p className='text-muted-foreground text-[10px] font-black tracking-widest uppercase'>
-                                        {t('dashboard.status.totalNodes')}
-                                    </p>
-                                    <p className='text-2xl font-bold md:text-3xl'>{global.total_nodes}</p>
-                                </div>
-                                <div className='bg-primary/5 border-primary/10 rounded-xl border p-2.5'>
-                                    <LayoutGrid className='text-primary h-5 w-5 opacity-60' />
-                                </div>
-                            </div>
-
-                            {/* Healthy nodes */}
-                            <div className='fp-surface flex items-center justify-between rounded-xl border p-4'>
-                                <div className='space-y-0.5'>
-                                    <p className='text-muted-foreground text-[10px] font-black tracking-widest uppercase'>
-                                        {t('dashboard.status.healthyNodes')}
-                                    </p>
-                                    <p className='text-2xl font-bold text-green-500 md:text-3xl'>
-                                        {global.healthy_nodes}
-                                    </p>
-                                </div>
-                                <div className='rounded-xl border border-green-500/10 bg-green-500/5 p-2.5'>
-                                    <Check className='h-5 w-5 text-green-500 opacity-60' />
-                                </div>
-                            </div>
-                        </>
-                    )}
-
-                    {/* Total servers */}
-                    {total !== undefined && (
-                        <div className='fp-surface flex items-center justify-between rounded-xl border p-4'>
-                            <div className='space-y-0.5'>
-                                <p className='text-muted-foreground text-[10px] font-black tracking-widest uppercase'>
-                                    {t(
-                                        isVds
-                                            ? 'dashboard.status.totalVirtualServers'
-                                            : 'dashboard.status.totalServers',
-                                    )}
-                                </p>
-                                <p className='text-primary text-2xl font-bold md:text-3xl'>{total}</p>
-                            </div>
-                            <div className='bg-primary/5 border-primary/10 rounded-xl border p-2.5'>
-                                <ServerIcon className='text-primary h-5 w-5 opacity-60' />
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Avg CPU */}
-                    {global?.avg_cpu_percent !== undefined && (
-                        <div className='fp-surface flex items-center justify-between rounded-xl border p-4'>
-                            <div className='space-y-0.5'>
-                                <p className='text-muted-foreground text-[10px] font-black tracking-widest uppercase'>
-                                    {t('dashboard.status.avgCpuUsage')}
-                                </p>
-                                <p className='text-2xl font-bold md:text-3xl'>{Math.round(global.avg_cpu_percent)}%</p>
-                            </div>
-                            <div className='rounded-xl border border-blue-500/10 bg-blue-500/5 p-2.5'>
-                                <Cpu className='h-5 w-5 text-blue-500 opacity-60' />
-                            </div>
-                        </div>
-                    )}
-                </div>
-            )}
+            {globalBand.length > 0 && <StatBand items={globalBand} />}
 
             <WidgetRenderer widgets={getWidgets('dashboard-status', 'after-global-stats')} />
 
@@ -650,7 +707,7 @@ function StatusOverview({ pathname }: { pathname: string }) {
             {filteredNodes.length > 0 || statusData?.data?.nodes !== undefined ? (
                 <div className='space-y-3'>
                     <div className='flex items-center justify-between pt-2'>
-                        <h2 className='text-lg font-bold tracking-tight md:text-xl'>
+                        <h2 className='text-lg font-semibold tracking-tight md:text-xl'>
                             {t('dashboard.status.gameNodes')}
                         </h2>
                     </div>
@@ -662,7 +719,7 @@ function StatusOverview({ pathname }: { pathname: string }) {
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             variant='surface'
-                            className='h-10 w-full pr-10'
+                            className='w-full pr-10'
                         />
                         <Search className='text-muted-foreground absolute top-3 right-3 h-4 w-4 opacity-40' />
                     </div>
@@ -670,7 +727,7 @@ function StatusOverview({ pathname }: { pathname: string }) {
                     <WidgetRenderer widgets={getWidgets('dashboard-status', 'before-node-list')} />
 
                     {/* Node list */}
-                    <div className='fp-surface overflow-hidden rounded-xl border'>
+                    <div className='fp-surface overflow-hidden rounded-lg border'>
                         {filteredNodes.length > 0 ? (
                             <div className='divide-border/40 divide-y'>
                                 {filteredNodes.map((node) => {
@@ -696,40 +753,31 @@ function StatusOverview({ pathname }: { pathname: string }) {
                                                 onClick={() => toggleNode(node.id)}
                                                 className={cn(
                                                     'group w-full cursor-pointer border-l-2 border-l-transparent text-left transition-all duration-150',
-                                                    'hover:border-l-primary bg-white/2',
-                                                    isExpanded && 'border-l-primary bg-white/2',
+                                                    'hover:border-l-primary bg-foreground/[0.02]',
+                                                    isExpanded && 'border-l-primary bg-foreground/[0.02]',
                                                 )}
                                             >
                                                 <div className='flex flex-col gap-3 p-4 md:flex-row md:items-center md:gap-4 md:p-5'>
                                                     {/* Left: icon + name */}
                                                     <div className='flex min-w-0 flex-1 items-center gap-3'>
-                                                        <div
-                                                            className={cn(
-                                                                'border-border/30 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
-                                                                node.status === 'healthy'
-                                                                    ? 'bg-green-500/8 text-green-500'
-                                                                    : 'bg-red-500/8 text-red-500',
-                                                            )}
-                                                        >
+                                                        <div className='fp-icon-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border'>
                                                             <ServerIcon className='h-5 w-5' />
                                                         </div>
                                                         <div className='min-w-0 flex-1'>
                                                             <div className='flex flex-wrap items-center gap-2'>
-                                                                <span className='text-foreground group-hover:text-primary truncate font-bold transition-colors'>
+                                                                <span className='text-foreground group-hover:text-primary truncate font-semibold transition-colors'>
                                                                     {node.name}
                                                                 </span>
-                                                                <Badge
-                                                                    className={cn(
-                                                                        'shrink-0 rounded border-0 px-1.5 py-0 text-[10px] font-black tracking-tighter uppercase',
-                                                                        node.status === 'healthy'
-                                                                            ? 'bg-green-500/10 text-green-500'
-                                                                            : 'bg-red-500/10 text-red-500',
-                                                                    )}
+                                                                <StatusDot
+                                                                    tone={
+                                                                        node.status === 'healthy' ? 'success' : 'danger'
+                                                                    }
+                                                                    className='shrink-0'
                                                                 >
                                                                     {node.status === 'healthy'
                                                                         ? t('dashboard.status.online')
                                                                         : t('dashboard.status.offline')}
-                                                                </Badge>
+                                                                </StatusDot>
                                                             </div>
                                                             {!isVds && (
                                                                 <div className='text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2 text-xs'>
@@ -762,47 +810,60 @@ function StatusOverview({ pathname }: { pathname: string }) {
                                                         <div className='flex items-center gap-4 md:gap-6'>
                                                             {/* CPU pill */}
                                                             <div className='flex min-w-14 flex-col items-end gap-1'>
-                                                                <span className='text-muted-foreground text-[9px] font-black tracking-widest uppercase opacity-60'>
+                                                                <span className='text-muted-foreground text-xs font-medium'>
                                                                     {t('dashboard.status.cpuShort')}
                                                                 </span>
                                                                 <div className='flex items-center gap-1.5'>
                                                                     <div className='bg-muted/50 hidden h-1 w-16 overflow-hidden rounded-full sm:block'>
                                                                         <div
-                                                                            className='bg-primary h-full rounded-full'
+                                                                            className={cn(
+                                                                                'h-full rounded-full',
+                                                                                usageTone(cpuPct),
+                                                                            )}
                                                                             style={{ width: `${cpuPct}%` }}
                                                                         />
                                                                     </div>
-                                                                    <span className='text-xs font-bold'>{cpuPct}%</span>
+                                                                    <span className='text-xs font-semibold'>
+                                                                        {cpuPct}%
+                                                                    </span>
                                                                 </div>
                                                             </div>
                                                             {/* RAM pill */}
                                                             <div className='flex min-w-14 flex-col items-end gap-1'>
-                                                                <span className='text-muted-foreground text-[9px] font-black tracking-widest uppercase opacity-60'>
+                                                                <span className='text-muted-foreground text-xs font-medium'>
                                                                     {t('dashboard.status.ramShort')}
                                                                 </span>
                                                                 <div className='flex items-center gap-1.5'>
                                                                     <div className='bg-muted/50 hidden h-1 w-16 overflow-hidden rounded-full sm:block'>
                                                                         <div
-                                                                            className='h-full rounded-full bg-blue-500'
+                                                                            className={cn(
+                                                                                'h-full rounded-full',
+                                                                                usageTone(ramPct),
+                                                                            )}
                                                                             style={{ width: `${ramPct}%` }}
                                                                         />
                                                                     </div>
-                                                                    <span className='text-xs font-bold'>{ramPct}%</span>
+                                                                    <span className='text-xs font-semibold'>
+                                                                        {ramPct}%
+                                                                    </span>
                                                                 </div>
                                                             </div>
                                                             {/* Disk pill */}
                                                             <div className='flex min-w-14 flex-col items-end gap-1'>
-                                                                <span className='text-muted-foreground text-[9px] font-black tracking-widest uppercase opacity-60'>
+                                                                <span className='text-muted-foreground text-xs font-medium'>
                                                                     {t('dashboard.status.diskShort')}
                                                                 </span>
                                                                 <div className='flex items-center gap-1.5'>
                                                                     <div className='bg-muted/50 hidden h-1 w-16 overflow-hidden rounded-full sm:block'>
                                                                         <div
-                                                                            className='h-full rounded-full bg-green-500'
+                                                                            className={cn(
+                                                                                'h-full rounded-full',
+                                                                                usageTone(diskPct),
+                                                                            )}
                                                                             style={{ width: `${diskPct}%` }}
                                                                         />
                                                                     </div>
-                                                                    <span className='text-xs font-bold'>
+                                                                    <span className='text-xs font-semibold'>
                                                                         {diskPct}%
                                                                     </span>
                                                                 </div>
@@ -816,7 +877,7 @@ function StatusOverview({ pathname }: { pathname: string }) {
                                                             />
                                                         </div>
                                                     ) : node.status !== 'healthy' ? (
-                                                        <div className='flex items-center gap-2 text-xs font-black tracking-widest text-red-500 uppercase'>
+                                                        <div className='flex items-center gap-2 text-xs font-medium text-red-500'>
                                                             <AlertTriangle className='h-4 w-4' />
                                                             {t('dashboard.status.offline')}
                                                         </div>
@@ -853,11 +914,9 @@ function StatusOverview({ pathname }: { pathname: string }) {
                             </div>
                         ) : (
                             <div className='py-20 text-center'>
-                                <div className='bg-primary/5 text-primary border-primary/10 mb-5 inline-flex h-16 w-16 items-center justify-center rounded-full border'>
-                                    <ServerIcon className='h-8 w-8 opacity-60' />
-                                </div>
-                                <h3 className='mb-1 text-lg font-bold'>{t('dashboard.status.noNodesFound')}</h3>
-                                <p className='text-muted-foreground mx-auto max-w-xs text-sm opacity-70'>
+                                <ServerIcon className='text-muted-foreground mx-auto mb-3 h-6 w-6' />
+                                <h3 className='mb-1 text-base font-semibold'>{t('dashboard.status.noNodesFound')}</h3>
+                                <p className='text-muted-foreground mx-auto max-w-xs text-sm'>
                                     {t('dashboard.status.failedToLoadStatus')}
                                 </p>
                             </div>
@@ -867,50 +926,6 @@ function StatusOverview({ pathname }: { pathname: string }) {
                     <WidgetRenderer widgets={getWidgets('dashboard-status', 'after-node-list')} />
                 </div>
             ) : null}
-
-            {/*  Global memory / disk bars  */}
-            {global?.total_memory !== undefined && (
-                <div className='grid grid-cols-1 gap-4 lg:grid-cols-2'>
-                    <div className='fp-surface rounded-xl border p-5'>
-                        <div className='mb-3 flex items-center justify-between'>
-                            <span className='text-muted-foreground flex items-center gap-2 text-[10px] font-black tracking-widest uppercase'>
-                                <MemoryStick className='h-4 w-4 text-blue-500 opacity-60' />
-                                {t('dashboard.status.globalMemoryUsage')}
-                            </span>
-                            <span className='text-muted-foreground text-xs font-bold'>
-                                {formatMemory(global.used_memory || 0)} / {formatMemory(global.total_memory || 0)}
-                            </span>
-                        </div>
-                        <div className='bg-muted/50 border-border/50 h-2 w-full overflow-hidden rounded-full border'>
-                            <div
-                                className='h-full bg-blue-500 transition-all duration-1000 ease-out'
-                                style={{
-                                    width: `${global.total_memory ? ((global.used_memory || 0) / global.total_memory) * 100 : 0}%`,
-                                }}
-                            />
-                        </div>
-                    </div>
-                    <div className='fp-surface rounded-xl border p-5'>
-                        <div className='mb-3 flex items-center justify-between'>
-                            <span className='text-muted-foreground flex items-center gap-2 text-[10px] font-black tracking-widest uppercase'>
-                                <HardDrive className='h-4 w-4 text-green-500 opacity-60' />
-                                {t('dashboard.status.globalDiskUsage')}
-                            </span>
-                            <span className='text-muted-foreground text-xs font-bold'>
-                                {formatDisk(global.used_disk || 0)} / {formatDisk(global.total_disk || 0)}
-                            </span>
-                        </div>
-                        <div className='bg-muted/50 border-border/50 h-2 w-full overflow-hidden rounded-full border'>
-                            <div
-                                className='h-full bg-green-500 transition-all duration-1000 ease-out'
-                                style={{
-                                    width: `${global.total_disk ? ((global.used_disk || 0) / global.total_disk) * 100 : 0}%`,
-                                }}
-                            />
-                        </div>
-                    </div>
-                </div>
-            )}
 
             <WidgetRenderer widgets={getWidgets('dashboard-status', 'bottom-of-page')} />
 

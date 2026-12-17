@@ -1,4 +1,6 @@
 #!/bin/bash
+# LEGACY: only installer/install.bash still runs this. FeatherCli installs, updates and removes
+# source installs natively (cli/Installer/Services/SourcePanelService.cs); change both until install.bash is retired.
 # FeatherPanel source install: FrankenPHP backend (worker mode + Mercure).
 #
 # Sourced by init/panel.bash (fresh install) and init/update.bash (existing
@@ -143,6 +145,7 @@ fp_write_php_ini() {
 ; Managed by the FeatherPanel installer (installer/source/lib/frankenphp.bash).
 ; memory_limit for web requests is set in backend/Caddyfile (PHP_MEMORY_LIMIT).
 expose_php = Off
+session.upload_progress.enabled = Off
 upload_max_filesize = 250M
 post_max_size = 250M
 max_execution_time = 300

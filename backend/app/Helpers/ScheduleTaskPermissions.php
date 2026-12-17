@@ -18,6 +18,7 @@
 namespace App\Helpers;
 
 use App\SubuserPermissions;
+use App\Services\Server\Schedules\ScheduleSteps;
 
 /**
  * The subuser permissions a schedule task needs, based on what the task does when it runs.
@@ -67,7 +68,7 @@ final class ScheduleTaskPermissions
             case 'update':
                 return [SubuserPermissions::SETTINGS_REINSTALL];
             default:
-                return [];
+                return ScheduleSteps::requiredPermissions($action);
         }
     }
 
@@ -83,6 +84,28 @@ final class ScheduleTaskPermissions
         }
 
         return null;
+    }
+
+    /**
+     * Run-time check: the permission a task needs that the user who last set it up no longer has.
+     *
+     * Only applies to a task whose creator is still a subuser of the server. Owners, staff,
+     * tasks without a recorded creator, and creators who left the server are left alone, so
+     * existing schedules keep running.
+     *
+     * @param array<string, mixed> $task task row with action, payload and created_by
+     */
+    public static function missingForCreator(array $task, int $serverId): ?string
+    {
+        $creatorId = (int) ($task['created_by'] ?? 0);
+        if ($creatorId <= 0 || $serverId <= 0) {
+            return null;
+        }
+        if (SubuserPermissionChecker::hasFullAccess($creatorId, $serverId) || !SubuserPermissionChecker::isSubuser($creatorId, $serverId)) {
+            return null;
+        }
+
+        return self::missing($creatorId, $serverId, (string) ($task['action'] ?? ''), (string) ($task['payload'] ?? ''));
     }
 
     /**

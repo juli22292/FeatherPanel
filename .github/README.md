@@ -54,6 +54,8 @@ This branch ships experimental features that may be unstable, incomplete, or uns
 <td valign="top">
 
 - [Installation guides](https://docs.mythical.systems/docs)
+- [FeatherPanel on Linux VMs](../deploy/oci/README.md)
+- [Install FeatherCLI](../cli/README.md)
 - [Configuration](https://docs.mythical.systems/docs)
 - [Releases](https://github.com/mythicalltd/featherpanel/releases)
 - [Changelog](https://github.com/mythicalltd/featherpanel/blob/develop/CHANGELOG.md)
@@ -236,7 +238,7 @@ Optional environment variables for `build:public-docs`:
 </tr>
 <tr>
 <td><a href="workflows/docker-oci-release.yml">docker-oci-release.yml</a></td>
-<td>OCI release artifacts</td>
+<td>OCI dev and stable images on amd64, ARM64, x86 (32-bit), and ARMv7</td>
 </tr>
 <tr>
 <td><a href="workflows/codeql.yml">codeql.yml</a></td>
@@ -254,21 +256,21 @@ Optional environment variables for `build:public-docs`:
 
 <!-- COUNT-STATS:START -->
 
-_Last updated: 2026-12-02T17:35:32.338Z_
+_Last updated: 2026-12-16T18:17:56.294Z_
 
 | Extension | Files | Lines |
 | --- | ---: | ---: |
-| `.php` | 1,065 | 241,513 |
-| `.tsx` | 770 | 223,883 |
-| `.ts` | 295 | 47,165 |
-| `.json` | 31 | 30,097 |
-| `.cs` | 97 | 16,151 |
-| `.yaml` | 11 | 9,000 |
-| `.sql` | 265 | 6,256 |
-| `.css` | 8 | 6,130 |
-| `.rs` | 32 | 4,857 |
-| `.yml` | 33 | 3,657 |
-| **Total** | 2,607 | 588,709 |
+| `.php` | 1,512 | 294,974 |
+| `.tsx` | 866 | 246,194 |
+| `.ts` | 326 | 50,787 |
+| `.json` | 34 | 33,938 |
+| `.cs` | 175 | 31,717 |
+| `.yaml` | 11 | 9,138 |
+| `.sql` | 290 | 7,316 |
+| `.css` | 8 | 6,509 |
+| `.rs` | 33 | 5,371 |
+| `.yml` | 34 | 4,048 |
+| **Total** | 3,289 | 689,992 |
 
 <!-- COUNT-STATS:END -->
 

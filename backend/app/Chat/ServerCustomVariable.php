@@ -131,6 +131,64 @@ class ServerCustomVariable
         return $variables;
     }
 
+    /**
+     * Add the server's custom variables to an environment built from the spell's variables.
+     *
+     * A custom variable only fills a name the spell does not define; it never replaces a
+     * spell variable, and it never supplies a name the spell defines even when the server has
+     * no value row for it (for example after a spell change). So a value that is not editable
+     * or has to follow the spell's rules cannot be set through a custom variable of the same name.
+     *
+     * @param array<int|string, mixed> $environment
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function mergeInto(array $environment, int $serverId, int $spellId = 0): array
+    {
+        $spellNames = [];
+        if ($spellId > 0) {
+            foreach (SpellVariable::getVariablesBySpellId($spellId) as $variable) {
+                $spellNames[strtoupper(trim((string) ($variable['env_variable'] ?? '')))] = true;
+            }
+        }
+
+        return self::overlay($environment, self::getEnvironmentVariablesByServerId($serverId), array_keys($spellNames));
+    }
+
+    /**
+     * @param array<int|string, mixed> $environment
+     * @param array<int|string, mixed> $custom
+     * @param list<int|string> $reservedNames names the spell defines, compared in upper case
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function overlay(array $environment, array $custom, array $reservedNames = []): array
+    {
+        $reserved = array_flip(array_map(static fn ($name): string => strtoupper((string) $name), $reservedNames));
+        foreach ($custom as $envVariable => $value) {
+            if (!array_key_exists($envVariable, $environment) && !isset($reserved[strtoupper((string) $envVariable)])) {
+                $environment[$envVariable] = $value;
+            }
+        }
+
+        return $environment;
+    }
+
+    /**
+     * Whether the spell already defines a variable with this environment name.
+     */
+    public static function clashesWithSpellVariable(int $spellId, string $envVariable): bool
+    {
+        $envVariable = strtoupper(trim($envVariable));
+        foreach (SpellVariable::getVariablesBySpellId($spellId) as $variable) {
+            if (strtoupper(trim((string) ($variable['env_variable'] ?? ''))) === $envVariable) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function deleteCustomVariableForServer(int $id, int $serverId): bool
     {
         if ($id <= 0 || $serverId <= 0) {

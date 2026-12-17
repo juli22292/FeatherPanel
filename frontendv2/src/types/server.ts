@@ -15,6 +15,8 @@ by the Free Software Foundation, either version 3 of the License, or
 See the LICENSE file or <https://www.gnu.org/licenses/>.
 */
 
+import type { DaemonCapabilitiesMap } from '@/lib/daemonCapabilities';
+
 export interface ServerOwner {
     id: number;
     username: string;
@@ -52,38 +54,8 @@ export interface ServerNode {
     location_id: number;
     location?: ServerLocation;
     daemon_type?: 'featherwings' | 'wings_rs';
-    capabilities?: {
-        core?: boolean;
-        modules?: boolean;
-        live_config?: boolean;
-        host_terminal?: boolean;
-        self_update?: boolean;
-        trash?: boolean;
-        firewall?: boolean;
-        fastdl?: boolean;
-        diagnostics?: boolean;
-        docker?: boolean;
-        docker_disk?: boolean;
-        proxy?: boolean;
-        import?: boolean;
-        share?: boolean;
-        archive_browse?: boolean;
-        file_search?: boolean;
-        reconcile?: boolean;
-        deauthorize?: boolean;
-        container_exec?: boolean;
-        system_logs?: boolean;
-        install_abort?: boolean;
-        directory_download?: boolean;
-        file_op_progress?: boolean;
-        backup_browse?: boolean;
-        server_script?: boolean;
-        ws_live_permissions?: boolean;
-        file_fingerprints?: boolean;
-        paginated_file_list?: boolean;
-        transfer_backups?: boolean;
-        compress_7z?: boolean;
-    };
+    /** Static matrix merged with what the daemon reports live on /api/system. */
+    capabilities?: Partial<DaemonCapabilitiesMap>;
 }
 
 export interface ServerLocation {
@@ -101,6 +73,7 @@ export interface ServerRealm {
 
 export interface ServerSpell {
     id: number;
+    uuid?: string | null;
     name: string;
     description?: string;
     banner?: string;
@@ -250,6 +223,8 @@ export interface Server {
     // Access control
     is_subuser: boolean;
     subuser_permissions?: string[];
+    /** Teams granting access to this server (empty or missing when access is personal or via subuser). */
+    team_access?: { uuid: string; name: string }[];
 
     // Additional metadata
     docker_image?: string;
@@ -270,17 +245,6 @@ export interface ServerFolder {
 
 export type ViewMode = 'folders' | 'list' | 'table' | 'compact' | 'detailed' | 'status-grouped' | 'minimal';
 
-export type ServerStatus = Server['status'];
-
-export interface ServerFilters {
-    search?: string;
-    status?: ServerStatus;
-    node_id?: number;
-    realm_id?: number;
-    spell_id?: number;
-    folder_id?: number | null;
-}
-
 export interface ServersResponse {
     success: boolean;
     data: {
@@ -294,10 +258,6 @@ export interface ServersResponse {
         };
     };
     message?: string;
-}
-
-export interface DatabaseFilters {
-    search?: string;
 }
 
 export interface Database {
@@ -316,6 +276,57 @@ export interface Database {
     database_port?: number;
     database_type?: string;
     host_name?: string;
+    /** Set when the database is a dedicated FeatherNest instance. */
+    feathernest?: FeatherNestInstanceView;
+}
+
+export type FeatherNestEngine = 'mariadb' | 'mysql' | 'postgresql' | 'redis' | 'mongodb';
+
+export interface FeatherNestLimits {
+    cpu: number;
+    memory: number;
+    disk: number;
+    pids?: number;
+}
+
+export interface FeatherNestInstanceStats {
+    status: string;
+    health: string;
+    cpu_percent: number;
+    memory_bytes: number;
+    memory_limit_bytes: number;
+    disk_bytes: number;
+    disk_limit_bytes: number;
+    network_rx_bytes: number;
+    network_tx_bytes: number;
+    uptime_seconds: number;
+}
+
+export interface FeatherNestInstanceView {
+    instance_id: string;
+    engine: FeatherNestEngine;
+    exposure: 'public' | 'private';
+    host: string;
+    port: number;
+    uri: string;
+    limits: FeatherNestLimits | null;
+    browsable: boolean;
+    state?: string | null;
+    state_reason?: string | null;
+    image?: string | null;
+    stats?: FeatherNestInstanceStats | null;
+    backups?: number;
+}
+
+export interface FeatherNestBackup {
+    id: string;
+    engine: string;
+    size: number;
+    checksum: string;
+    location: string;
+    created_at: string;
+    completed: boolean;
+    error?: string;
 }
 
 export interface DatabaseHost {
@@ -325,6 +336,12 @@ export interface DatabaseHost {
     database_host: string;
     database_subdomain?: string | null;
     database_port: number;
+    /** Present on FeatherNest nodes: what a server user may pick. */
+    feathernest?: {
+        engines: FeatherNestEngine[];
+        exposure: 'public' | 'private';
+        default_limits: FeatherNestLimits;
+    };
 }
 
 export interface DatabasesResponse {
@@ -341,9 +358,6 @@ export interface DatabasesResponse {
         };
     };
     message?: string;
-}
-export interface BackupFilters {
-    search?: string;
 }
 
 export interface BackupItem {
@@ -625,6 +639,8 @@ export interface Schedule {
     is_active: number;
     is_processing: number;
     only_when_online: number;
+    /** JSON run conditions ({ match, rules }), or null when the schedule always runs. */
+    conditions?: string | null;
     last_run_at: string | null;
     next_run_at: string | null;
     created_at: string;
@@ -641,6 +657,8 @@ export interface ScheduleCreateRequest {
     timezone: string;
     only_when_online: number;
     is_active: number;
+    /** Run conditions on server state and resource usage; null removes them. */
+    conditions?: { match: 'all' | 'any'; rules: unknown[] } | null;
 }
 
 export type ScheduleUpdateRequest = ScheduleCreateRequest;
@@ -719,6 +737,8 @@ export interface Subuser {
     username?: string;
     email: string;
     permissions: string[];
+    /** Paths this subuser cannot see or open (gitignore-style patterns). */
+    ignored_files?: string[];
     created_at: string;
     updated_at: string;
 }
@@ -809,13 +829,4 @@ export interface FilesResponse {
     limited?: boolean;
     limit?: number;
     total?: number;
-}
-
-export interface FileUploadStatus {
-    id: string;
-    name: string;
-    size: number;
-    status: 'pending' | 'processing' | 'uploading' | 'completed' | 'error';
-    progress: number;
-    error?: string;
 }

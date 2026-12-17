@@ -34,6 +34,7 @@ import { useWebSpacePermissions } from '@/hooks/useWebSpacePermissions';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 import { applySidebarCustomization, parseSidebarNavigationConfig, type SidebarScope } from '@/lib/sidebarCustomization';
 import { WebSpaceSubuserPermissions } from '@/lib/webspace-permissions';
+import { collapseNavigationHubs } from '@/lib/navigationHubs';
 
 /**
  * Keep items the user may open. Children are checked too (they carry their own permission),
@@ -272,7 +273,8 @@ export function useNavigation() {
 
             // Post-process for complex isActive states
             items = items.map((item) => {
-                let active = checkActive(item.url);
+                // "/admin" is a prefix of every admin page; only the dashboard itself is the dashboard.
+                let active = checkActive(item.url, item.url === '/admin');
 
                 // Manual overrides for complex cases
                 if (item.id === 'admin-tickets') {
@@ -282,6 +284,10 @@ export function useNavigation() {
                         !pathname.startsWith('/admin/tickets/priorities') &&
                         !pathname.startsWith('/admin/tickets/statuses');
                 }
+                // Article editors live under /admin/knowledgebase/articles, outside the categories URL.
+                if (item.id === 'admin-knowledgebase' && pathname.startsWith('/admin/knowledgebase/')) active = true;
+                // A parent of sub-pages (ticket settings) is active on any of them.
+                if (!active && item.children?.some((child) => checkActive(child.url))) active = true;
                 return { ...item, isActive: active };
             });
 
@@ -291,11 +297,16 @@ export function useNavigation() {
             }
 
             const filtered = filterNavigationByPermission(items, (permission) => hasPermission(permission));
-            return applySidebarCustomization(
-                filtered,
-                parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+            return collapseNavigationHubs(
+                applySidebarCustomization(
+                    filtered,
+                    parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+                    'admin',
+                    'admin',
+                ),
                 'admin',
-                'admin',
+                t,
+                pathname,
             );
         }
 
@@ -326,11 +337,15 @@ export function useNavigation() {
             }
 
             const filtered = filterNavigationByPermission(items, (permission) => hasServerPermission(permission));
-            return applySidebarCustomization(
-                filtered,
-                parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+            return collapseNavigationHubs(
+                applySidebarCustomization(
+                    filtered,
+                    parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+                    'server',
+                    'server',
+                ),
                 'server',
-                'server',
+                t,
             );
         }
 
@@ -347,11 +362,15 @@ export function useNavigation() {
             }
 
             const filtered = filterNavigationByPermission(items, (permission) => hasVdsPermission(permission));
-            return applySidebarCustomization(
-                filtered,
-                parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+            return collapseNavigationHubs(
+                applySidebarCustomization(
+                    filtered,
+                    parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+                    'vds',
+                    'vds',
+                ),
                 'vds',
-                'vds',
+                t,
             );
         }
 
@@ -379,11 +398,15 @@ export function useNavigation() {
                     WebSpaceSubuserPermissions[permission as keyof typeof WebSpaceSubuserPermissions] || permission,
                 ),
             );
-            return applySidebarCustomization(
-                filtered,
-                parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+            return collapseNavigationHubs(
+                applySidebarCustomization(
+                    filtered,
+                    parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+                    'webspace',
+                    'webspace',
+                ),
                 'webspace',
-                'webspace',
+                t,
             );
         }
 
@@ -402,11 +425,16 @@ export function useNavigation() {
         }
 
         const filtered = filterNavigationByPermission(items, (permission) => hasPermission(permission));
-        return applySidebarCustomization(
-            filtered,
-            parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
-            'main' satisfies SidebarScope,
+        return collapseNavigationHubs(
+            applySidebarCustomization(
+                filtered,
+                parseSidebarNavigationConfig(settings?.sidebar_navigation_config),
+                'main' satisfies SidebarScope,
+                'main',
+            ),
             'main',
+            t,
+            pathname,
         );
     }, [
         pathname,

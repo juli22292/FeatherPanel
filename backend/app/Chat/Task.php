@@ -345,6 +345,10 @@ class Task
             }
             $columns = self::getColumns();
             $columns = array_map(fn ($c) => $c['Field'], $columns);
+            // The creator column arrives with a migration; leave it out until it exists.
+            if (!in_array('created_by', $columns, true)) {
+                unset($data['created_by']);
+            }
             $missing = array_diff(array_keys($data), $columns);
             if (!empty($missing)) {
                 App::getInstance(true)->getLogger()->error('Missing fields: ' . implode(', ', $missing));
@@ -562,11 +566,7 @@ class Task
      */
     public static function getColumns(): array
     {
-        $pdo = Database::getPdoConnection();
-        $stmt = $pdo->prepare('SHOW COLUMNS FROM ' . self::$table);
-        $stmt->execute();
-
-        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        return Database::getTableColumnDefinitions(self::$table);
     }
 
     /**
@@ -588,7 +588,8 @@ class Task
             'container_shell', // docker exec `sh -c` inside the server container (admin gated)
         ];
 
-        return in_array($action, $validActions);
+        // Schedules 2.0 programmable steps (JSON payloads), see ScheduleSteps.
+        return in_array($action, $validActions, true) || \App\Services\Server\Schedules\ScheduleSteps::isProgrammable($action);
     }
 
     /**

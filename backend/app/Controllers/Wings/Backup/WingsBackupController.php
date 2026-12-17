@@ -130,15 +130,12 @@ class WingsBackupController
         }
 
         // Get size from query parameter
-        $size = $request->query->get('size');
-        if (!$size || !is_numeric($size)) {
+        $sizeRaw = $request->query->get('size');
+        if (!self::isValidUploadSize($sizeRaw)) {
             return ApiResponse::error('Invalid size parameter', 'INVALID_SIZE_PARAMETER', 400);
         }
 
-        $size = (int) $size;
-        if ($size < 0) {
-            return ApiResponse::error('Invalid size parameter', 'INVALID_SIZE_PARAMETER', 400);
-        }
+        $size = (int) $sizeRaw;
         if (!BackupStorageService::isRemote($backup)) {
             return ApiResponse::error('This backup is not stored on remote object storage', 'BACKUP_NOT_REMOTE', 400);
         }
@@ -334,22 +331,6 @@ class WingsBackupController
             return ApiResponse::error('Invalid Wings authentication', 'INVALID_WINGS_AUTH', 403);
         }
 
-        // Get backup info
-        $backup = Backup::getBackupByUuid($backupUuid);
-        if (!$backup) {
-            return ApiResponse::error('Backup not found', 'BACKUP_NOT_FOUND', 404);
-        }
-
-        // Get server info to verify it belongs to this node
-        $server = Server::getServerById($backup['server_id']);
-        if (!$server) {
-            return ApiResponse::error('Server not found', 'SERVER_NOT_FOUND', 404);
-        }
-
-        if ($server['node_id'] != $node['id']) {
-            return ApiResponse::error('Server not found on this node', 'SERVER_NOT_FOUND', 404);
-        }
-
         // Parse request body
         $body = json_decode($request->getContent(), true);
         if (!$body) {
@@ -360,6 +341,38 @@ class WingsBackupController
         if (!isset($body['successful'])) {
             return ApiResponse::error('Missing required field: successful', 'MISSING_REQUIRED_FIELD', 400);
         }
+
+        // A restore the panel recorded (a server created from a backup, or a kept backup restored
+        // onto another server) is matched by that record, so it still finishes when the backup was
+        // deleted in the meantime.
+        try {
+            $server = \App\Services\Backup\ServerFromBackupService::onRestoreReported($node, $backupUuid, $body);
+        } catch (\App\Services\Backup\ServerFromBackupException $e) {
+            return ApiResponse::error($e->getMessage(), $e->errorCode(), $e->status());
+        }
+
+        $backup = Backup::getBackupByUuid($backupUuid);
+        if ($server === null) {
+            // An ordinary restore of a server's own backup.
+            if (!$backup) {
+                return ApiResponse::error('Backup not found', 'BACKUP_NOT_FOUND', 404);
+            }
+            $server = !empty($backup['server_id']) ? Server::getServerById((int) $backup['server_id']) : null;
+            if (!$server) {
+                return ApiResponse::error('Server not found', 'SERVER_NOT_FOUND', 404);
+            }
+
+            if ($server['node_id'] != $node['id']) {
+                return ApiResponse::error('Server not found on this node', 'SERVER_NOT_FOUND', 404);
+            }
+
+            // A report for another server is only accepted when the panel recorded that restore.
+            $reportedUuid = self::normalizeReportedServerUuid($body['server_uuid'] ?? null);
+            if ($reportedUuid !== '' && $reportedUuid !== strtolower((string) $server['uuid'])) {
+                return ApiResponse::error('Server not found on this node', 'SERVER_NOT_FOUND', 404);
+            }
+        }
+        $backup ??= ['uuid' => $backupUuid];
 
         // Log the restoration completion
         // In a real implementation, you might want to update the backup record
@@ -379,5 +392,19 @@ class WingsBackupController
         );
 
         return ApiResponse::success(null, 'Backup restoration reported successfully', 204);
+    }
+
+    public static function isValidUploadSize(mixed $size): bool
+    {
+        if ($size === null || $size === '' || !is_numeric($size)) {
+            return false;
+        }
+
+        return (int) $size >= 0;
+    }
+
+    public static function normalizeReportedServerUuid(mixed $value): string
+    {
+        return is_string($value) ? strtolower(trim($value)) : '';
     }
 }

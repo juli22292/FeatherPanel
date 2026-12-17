@@ -33,6 +33,7 @@ use App\Chat\SubdomainRequest;
 use OpenApi\Attributes as OA;
 use App\Config\ConfigInterface;
 use App\CloudFlare\CloudFlareRealIP;
+use App\Helpers\Validation\RequestValidator;
 use Symfony\Component\HttpFoundation\Request;
 use App\Plugins\Events\Events\SubdomainsEvent;
 use Symfony\Component\HttpFoundation\Response;
@@ -180,10 +181,12 @@ class SubdomainController
             return ApiResponse::error('Subdomain management is disabled', 'SUBDOMAINS_DISABLED', Response::HTTP_FORBIDDEN);
         }
 
-        try {
-            $payload = json_decode($request->getContent(), true, 512, JSON_THROW_ON_ERROR);
-        } catch (\JsonException $exception) {
-            return ApiResponse::error('Invalid JSON payload', 'INVALID_JSON', Response::HTTP_BAD_REQUEST);
+        $payload = RequestValidator::json($request, [
+            'domain_uuid' => 'required|string|max:64|single_line',
+            'subdomain' => 'required|string|max:63|single_line',
+        ]);
+        if ($payload instanceof Response) {
+            return $payload;
         }
 
         $domainUuid = is_string($payload['domain_uuid'] ?? null) ? trim($payload['domain_uuid']) : '';

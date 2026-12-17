@@ -55,16 +55,6 @@ export function parseSidebarNavigationConfig(raw: unknown): SidebarNavigationCon
     return {};
 }
 
-export function hasSidebarCustomization(config: SidebarNavigationConfig | null | undefined): boolean {
-    if (!config) return false;
-    return Object.values(config).some((scope) => {
-        if (!scope) return false;
-        return (
-            (scope.hidden?.length ?? 0) > 0 || (scope.order?.length ?? 0) > 0 || (scope.custom_links?.length ?? 0) > 0
-        );
-    });
-}
-
 function isExternalUrl(url: string): boolean {
     return /^https?:\/\//i.test(url);
 }
@@ -91,6 +81,7 @@ const LEGACY_ADMIN_PARENTS: Record<string, string[]> = {
         'admin-webspaces',
         'admin-backup-schedules',
         'admin-wings-backups',
+        'admin-server-backups',
     ],
     'admin-locations-parent': [
         'admin-locations',
@@ -108,6 +99,7 @@ const LEGACY_ADMIN_PARENTS: Record<string, string[]> = {
         'admin-settings-general',
         'admin-support',
         'admin-oidc-providers',
+        'admin-oauth-role-mappings',
         'admin-ldap-providers',
         'admin-rate-limits',
         'admin-blocked-email-domains',

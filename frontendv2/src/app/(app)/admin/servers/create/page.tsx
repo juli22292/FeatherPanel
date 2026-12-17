@@ -15,7 +15,7 @@ See the LICENSE file or <https://www.gnu.org/licenses/>.
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import axios from 'axios';
@@ -40,6 +40,7 @@ import {
     MapPin,
     Sparkles,
     FastForward,
+    ArchiveRestore,
 } from 'lucide-react';
 import {
     ServerFormData,
@@ -71,16 +72,25 @@ import { useFormBaseline } from '@/hooks/useFormBaseline';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { Sensitive } from '@/components/common/Sensitive';
 import { ListPagination } from '@/components/featherui/ListPagination';
+import { CheckboxField } from '@/components/ui/checkbox';
+import {
+    type BackupPrefill,
+    type FromBackupInfo,
+    applyBackupPrefill,
+    backupWarningLabel,
+} from '@/components/admin/server-backups/fromBackup';
 
 const initialFormData: ServerFormData = {
     name: '',
     description: '',
     ownerId: null,
+    isSystem: false,
     skipScripts: false,
     showOnStatus: true,
     autoStart: false,
     autoStartDelay: 0,
     locationId: null,
+    autoNode: false,
     nodeId: null,
     allocationId: null,
     realmId: null,
@@ -121,6 +131,7 @@ export default function CreateServerPage() {
     const router = useRouter();
 
     const [currentStep, setCurrentStep] = useState(1);
+    const [autoNodeEnabled, setAutoNodeEnabled] = useState(true);
     const totalSteps = 6;
 
     const [formData, setFormData] = useState<ServerFormData>(initialFormData);
@@ -135,6 +146,14 @@ export default function CreateServerPage() {
 
     const [spellDetails, setSpellDetails] = useState<Spell | null>(null);
     const [spellVariablesData, setSpellVariablesData] = useState<SpellVariable[]>([]);
+
+    // Creating the server from a backup (?from_backup=<uuid>): settings are prefilled from the
+    // backup and its files are restored once the node set the server up.
+    const [fromBackup, setFromBackup] = useState<FromBackupInfo | null>(null);
+    const [fromBackupLoading, setFromBackupLoading] = useState(false);
+    const [restoreStartOnCompletion, setRestoreStartOnCompletion] = useState(true);
+    // Startup, image and variables of the backup, applied once the spell details are loaded.
+    const pendingSpellPrefill = useRef<BackupPrefill | null>(null);
 
     const [ownerModalOpen, setOwnerModalOpen] = useState(false);
     const [locationModalOpen, setLocationModalOpen] = useState(false);
@@ -258,14 +277,26 @@ export default function CreateServerPage() {
         (async () => {
             try {
                 const { data } = await axios.get('/api/admin/settings');
-                const value =
-                    data?.data?.settings?.status_page_servers_visible_by_default?.value ??
-                    data?.data?.settings?.status_page_servers_visible_by_default;
+                const settings = data?.data?.settings;
+                const readSetting = (key: string): unknown => settings?.[key]?.value ?? settings?.[key];
+                const value = readSetting('status_page_servers_visible_by_default');
                 if (!cancelled && value !== undefined && value !== null) {
                     setFormData((prev) => ({
                         ...prev,
                         showOnStatus: String(value) === 'true' || value === true || value === 1,
                     }));
+                }
+                // Automatic node selection defaults to on in the panel settings (and can be made the default).
+                const autoEnabled = String(readSetting('server_auto_node_enabled') ?? 'true') === 'true';
+                const autoDefault = String(readSetting('server_auto_node_default') ?? 'false') === 'true';
+                if (!cancelled) {
+                    setAutoNodeEnabled(autoEnabled);
+                    if (autoEnabled && autoDefault) {
+                        setFormData((prev) => (prev.nodeId ? prev : { ...prev, autoNode: true }));
+                    } else if (!autoEnabled) {
+                        // Turned off in settings: drop an automatic choice made before the settings arrived.
+                        setFormData((prev) => (prev.autoNode ? { ...prev, autoNode: false } : prev));
+                    }
                 }
             } catch {
                 // Keep the form default (true) if settings cannot be loaded
@@ -274,6 +305,81 @@ export default function CreateServerPage() {
         return () => {
             cancelled = true;
         };
+    }, []);
+
+    useEffect(() => {
+        const uuid = new URLSearchParams(window.location.search).get('from_backup');
+        if (!uuid) return;
+        let cancelled = false;
+        setFromBackupLoading(true);
+        (async () => {
+            try {
+                const { data } = await axios.get(`/api/admin/server-backups/${encodeURIComponent(uuid)}`);
+                if (cancelled) return;
+                const info: FromBackupInfo = {
+                    backup: data.data.backup,
+                    allowedNodes: data.data.allowed_nodes ?? null,
+                    owner: data.data.owner ?? null,
+                    source: data.data.settings?.source ?? 'none',
+                    warnings: data.data.settings?.warnings ?? [],
+                    prefill: data.data.settings?.prefill ?? null,
+                };
+                setFromBackup(info);
+                const prefill = info.prefill;
+                if (prefill?.spell_id) {
+                    pendingSpellPrefill.current = prefill;
+                }
+                setFormData((prev) => applyBackupPrefill(prev, info));
+                if (info.owner) {
+                    setSelectedEntities((prev) => ({ ...prev, owner: info.owner }));
+                }
+
+                // Names for the prefilled realm, spell and (single allowed) node.
+                const [realmRes, spellRes, nodeRes] = await Promise.all([
+                    prefill?.realms_id ? axios.get(`/api/admin/realms/${prefill.realms_id}`).catch(() => null) : null,
+                    prefill?.spell_id ? axios.get(`/api/admin/spells/${prefill.spell_id}`).catch(() => null) : null,
+                    info.allowedNodes?.length === 1
+                        ? axios.get(`/api/admin/nodes/${info.allowedNodes[0].id}`).catch(() => null)
+                        : null,
+                ]);
+                if (cancelled) return;
+                const realm: Realm | null = realmRes?.data?.data?.realm ?? null;
+                const spell: Spell | null = spellRes?.data?.data?.spell ?? null;
+                const node = nodeRes?.data?.data?.node ?? null;
+                setSelectedEntities((prev) => ({
+                    ...prev,
+                    realm: realm ? { id: realm.id, name: realm.name } : prev.realm,
+                    spell: spell ?? prev.spell,
+                    node: node ? { id: node.id, name: node.name, fqdn: node.fqdn } : prev.node,
+                }));
+                if (node?.location_id) {
+                    const locationRes = await axios.get(`/api/admin/locations/${node.location_id}`).catch(() => null);
+                    const location: Location | null = locationRes?.data?.data?.location ?? null;
+                    if (cancelled) return;
+                    setSelectedEntities((prev) => ({
+                        ...prev,
+                        location: location ? { id: location.id, name: location.name } : prev.location,
+                    }));
+                    setFormData((prev) => ({
+                        ...prev,
+                        locationId: Number(node.location_id),
+                        nodeId: Number(node.id),
+                        allocationId: null,
+                        autoNode: false,
+                    }));
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    toast.error(getApiErrorMessage(error, t, 'admin.serverBackups.loadFailed'));
+                }
+            } finally {
+                if (!cancelled) setFromBackupLoading(false);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const wizardBlockedByInfra = infraGate.status === 'blocked';
@@ -331,6 +437,22 @@ export default function CreateServerPage() {
                         initialVars[v.env_variable] = v.default_value ?? '';
                     });
                     setFormData((prev) => ({ ...prev, spellVariables: initialVars }));
+                }
+
+                const pending = pendingSpellPrefill.current;
+                if (pending && pending.spell_id === formData.spellId) {
+                    pendingSpellPrefill.current = null;
+                    setFormData((prev) => ({
+                        ...prev,
+                        startup: pending.startup || prev.startup,
+                        dockerImage: pending.image || prev.dockerImage,
+                        spellVariables: Object.fromEntries(
+                            Object.entries(prev.spellVariables).map(([key, value]) => [
+                                key,
+                                typeof pending.variables?.[key] === 'string' ? pending.variables[key] : value,
+                            ]),
+                        ),
+                    }));
                 }
             } catch (error) {
                 console.error('Error fetching spell details:', error);
@@ -573,12 +695,15 @@ export default function CreateServerPage() {
         return null;
     };
 
+    // "Auto" only counts while the panel setting allows it.
+    const usingAutoNode = autoNodeEnabled && formData.autoNode;
+
     const validateFormForSubmit = () => {
         if (!formData.name.trim()) {
             toast.error(t('admin.servers.form.wizard.validation.name_required'));
             return false;
         }
-        if (!formData.ownerId) {
+        if (!formData.isSystem && !formData.ownerId) {
             toast.error(t('admin.servers.form.wizard.validation.owner_required'));
             return false;
         }
@@ -586,11 +711,11 @@ export default function CreateServerPage() {
             toast.error(t('admin.servers.form.wizard.validation.location_required'));
             return false;
         }
-        if (!formData.nodeId) {
+        if (!usingAutoNode && !formData.nodeId) {
             toast.error(t('admin.servers.form.wizard.validation.node_required'));
             return false;
         }
-        if (!formData.allocationId) {
+        if (!usingAutoNode && !formData.allocationId) {
             toast.error(t('admin.servers.form.wizard.validation.allocation_required'));
             return false;
         }
@@ -649,7 +774,7 @@ export default function CreateServerPage() {
                     toast.error(t('admin.servers.form.wizard.validation.name_required'));
                     return false;
                 }
-                if (!formData.ownerId) {
+                if (!formData.isSystem && !formData.ownerId) {
                     toast.error(t('admin.servers.form.wizard.validation.owner_required'));
                     return false;
                 }
@@ -659,11 +784,11 @@ export default function CreateServerPage() {
                     toast.error(t('admin.servers.form.wizard.validation.location_required'));
                     return false;
                 }
-                if (!formData.nodeId) {
+                if (!usingAutoNode && !formData.nodeId) {
                     toast.error(t('admin.servers.form.wizard.validation.node_required'));
                     return false;
                 }
-                if (!formData.allocationId) {
+                if (!usingAutoNode && !formData.allocationId) {
                     toast.error(t('admin.servers.form.wizard.validation.allocation_required'));
                     return false;
                 }
@@ -736,16 +861,18 @@ export default function CreateServerPage() {
 
         try {
             const payload = {
-                node_id: formData.nodeId,
+                node_id: usingAutoNode ? 'auto' : formData.nodeId,
+                location_id: usingAutoNode ? formData.locationId : undefined,
                 name: formData.name,
                 description: formData.description?.trim() || null,
-                owner_id: formData.ownerId,
+                owner_id: formData.isSystem ? null : formData.ownerId,
+                is_system: formData.isSystem,
                 memory: formData.memoryUnlimited ? 0 : formData.memory,
                 swap: formData.swapType === 'disabled' ? 0 : formData.swapType === 'unlimited' ? -1 : formData.swap,
                 disk: formData.diskUnlimited ? 0 : formData.disk,
                 io: formData.io,
                 cpu: formData.cpuUnlimited ? 0 : formData.cpu,
-                allocation_id: formData.allocationId,
+                allocation_id: usingAutoNode ? undefined : formData.allocationId,
                 realms_id: formData.realmId,
                 spell_id: formData.spellId,
                 startup: formData.startup,
@@ -760,12 +887,28 @@ export default function CreateServerPage() {
                 variables: formData.spellVariables,
                 oom_killer: formData.oomKiller,
                 threads: formData.threads?.trim() || null,
+                ...(fromBackup
+                    ? {
+                          restore_backup_uuid: fromBackup.backup.uuid,
+                          restore_start_on_completion: restoreStartOnCompletion,
+                          skip_scripts: true,
+                      }
+                    : {}),
             };
 
             const { data } = await axios.put('/api/admin/servers', payload);
 
             if (data.success) {
-                toast.success(t('admin.servers.form.messages.created'));
+                const placedOn: string | undefined = usingAutoNode ? data.data?.placement?.node?.name : undefined;
+                toast.success(
+                    placedOn
+                        ? t('admin.servers.form.messages.created_on_node', { node: placedOn })
+                        : t(
+                              fromBackup
+                                  ? 'admin.serverBackups.createdFromBackup'
+                                  : 'admin.servers.form.messages.created',
+                          ),
+                );
                 router.push('/admin/servers');
             } else {
                 toast.error(getApiErrorMessageFromPayload(data, t, 'admin.servers.form.messages.create_failed'));
@@ -800,7 +943,7 @@ export default function CreateServerPage() {
     }, [currentStep, formData.locationId, markAutoFilled]);
 
     useEffect(() => {
-        if (currentStep !== 2 || !formData.locationId || formData.nodeId) return;
+        if (currentStep !== 2 || usingAutoNode || !formData.locationId || formData.nodeId) return;
         let cancelled = false;
         const locationId = formData.locationId;
         axios
@@ -820,10 +963,10 @@ export default function CreateServerPage() {
         return () => {
             cancelled = true;
         };
-    }, [currentStep, formData.locationId, formData.nodeId, markAutoFilled]);
+    }, [currentStep, usingAutoNode, formData.locationId, formData.nodeId, markAutoFilled]);
 
     useEffect(() => {
-        if (currentStep !== 2 || !formData.nodeId || formData.allocationId) return;
+        if (currentStep !== 2 || usingAutoNode || !formData.nodeId || formData.allocationId) return;
         let cancelled = false;
         const nodeId = formData.nodeId;
         axios
@@ -841,7 +984,7 @@ export default function CreateServerPage() {
         return () => {
             cancelled = true;
         };
-    }, [currentStep, formData.nodeId, formData.allocationId, markAutoFilled]);
+    }, [currentStep, usingAutoNode, formData.nodeId, formData.allocationId, markAutoFilled]);
 
     useEffect(() => {
         if (currentStep !== 3 || formData.realmId) return;
@@ -902,9 +1045,19 @@ export default function CreateServerPage() {
     };
 
     const handleSelectNode = (node: Node) => {
+        if (fromBackup?.allowedNodes && !fromBackup.allowedNodes.some((allowed) => allowed.id === node.id)) {
+            toast.error(t('admin.serverBackups.nodeNotAllowed'));
+            return;
+        }
         setSelectedEntities((prev) => ({ ...prev, node, allocation: null }));
         setFormData((prev) => ({ ...prev, nodeId: node.id, allocationId: null }));
         setNodeModalOpen(false);
+        setAutoFilled((prev) => prev.filter((key) => !(['node', 'allocation'] as AutoFillKey[]).includes(key)));
+    };
+
+    const handleAutoNodeChange = (auto: boolean) => {
+        setSelectedEntities((prev) => ({ ...prev, node: null, allocation: null }));
+        setFormData((prev) => ({ ...prev, autoNode: auto, nodeId: null, allocationId: null }));
         setAutoFilled((prev) => prev.filter((key) => !(['node', 'allocation'] as AutoFillKey[]).includes(key)));
     };
 
@@ -941,7 +1094,7 @@ export default function CreateServerPage() {
     const navDisabled = wizardBlockedByInfra || wizardNavWaitingInfra;
 
     return (
-        <div className='mx-auto max-w-5xl pb-20'>
+        <div className='max-w-5xl pb-20'>
             <WidgetRenderer widgets={getWidgets('admin-servers-create', 'top-of-page')} />
 
             <PageHeader
@@ -958,12 +1111,73 @@ export default function CreateServerPage() {
 
             <WidgetRenderer widgets={getWidgets('admin-servers-create', 'after-header')} />
 
+            {(fromBackup || fromBackupLoading) && (
+                <div className='fp-surface mt-6 rounded-lg border p-4'>
+                    {fromBackupLoading || !fromBackup ? (
+                        <div className='text-muted-foreground flex items-center gap-2 text-sm'>
+                            <Loader2 className='h-4 w-4 animate-spin' />
+                            {t('admin.serverBackups.loadingBackup')}
+                        </div>
+                    ) : (
+                        <div className='flex gap-3'>
+                            <div className='fp-icon-tile flex h-9 w-9 shrink-0 items-center justify-center rounded-md'>
+                                <ArchiveRestore className='h-4 w-4' aria-hidden />
+                            </div>
+                            <div className='min-w-0 flex-1 space-y-2'>
+                                <p className='text-sm leading-snug font-semibold'>
+                                    {t('admin.serverBackups.wizardTitle', {
+                                        backup: fromBackup.backup.name,
+                                        server: String(
+                                            fromBackup.backup.source_server?.name ??
+                                                fromBackup.backup.source_server?.uuid ??
+                                                '-',
+                                        ),
+                                    })}
+                                </p>
+                                <p className='text-muted-foreground text-sm leading-relaxed'>
+                                    {t('admin.serverBackups.wizardDescription')}
+                                </p>
+                                <p className='text-muted-foreground text-xs'>
+                                    {fromBackup.source === 'backup'
+                                        ? t('admin.serverBackups.prefillFromBackup')
+                                        : fromBackup.source === 'server'
+                                          ? t('admin.serverBackups.prefillFromServer')
+                                          : t('admin.serverBackups.prefillNone')}
+                                </p>
+                                {fromBackup.allowedNodes && (
+                                    <p className='text-muted-foreground text-xs'>
+                                        {fromBackup.allowedNodes.length > 0
+                                            ? t('admin.serverBackups.sameNodeOnly', {
+                                                  node: fromBackup.allowedNodes.map((n) => n.name).join(', '),
+                                              })
+                                            : t('admin.serverBackups.noNodeAvailable')}
+                                    </p>
+                                )}
+                                {fromBackup.warnings.length > 0 && (
+                                    <ul className='list-inside list-disc space-y-0.5 text-xs text-amber-600 dark:text-amber-300'>
+                                        {fromBackup.warnings.map((warning) => (
+                                            <li key={warning}>{backupWarningLabel(warning, t)}</li>
+                                        ))}
+                                    </ul>
+                                )}
+                                <CheckboxField
+                                    className='pt-1'
+                                    checked={restoreStartOnCompletion}
+                                    onCheckedChange={setRestoreStartOnCompletion}
+                                    label={t('admin.serverBackups.startAfterRestore')}
+                                />
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+
             {infraGate.status === 'blocked' && (
-                <div className='fp-surface mt-6 rounded-2xl border'>
+                <div className='fp-surface mt-6 rounded-lg border'>
                     <div className='flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6'>
                         <div className='flex min-w-0 flex-1 gap-3'>
-                            <div className='bg-primary/12 text-primary ring-primary/20 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1'>
-                                <AlertTriangle className='h-5 w-5' aria-hidden />
+                            <div className='fp-icon-tile flex h-9 w-9 shrink-0 items-center justify-center rounded-md'>
+                                <AlertTriangle className='h-4 w-4' aria-hidden />
                             </div>
                             <div className='min-w-0 space-y-1'>
                                 <p className='text-sm leading-snug font-semibold'>
@@ -987,13 +1201,13 @@ export default function CreateServerPage() {
                                 type='button'
                                 variant='ghost'
                                 size='icon'
-                                className='text-muted-foreground hover:text-foreground h-10 w-10 rounded-xl'
+                                className='text-muted-foreground hover:text-foreground h-9 w-9'
                                 title={t('admin.servers.form.infra_refresh_check')}
                                 onClick={() => void refreshInfrastructureCheck()}
                             >
                                 <RefreshCw className='h-4 w-4' />
                             </Button>
-                            <Button asChild className='h-10 min-w-34 rounded-xl px-5'>
+                            <Button asChild className='min-w-34 px-5'>
                                 <Link
                                     href={infraGate.gameLocations === 0 ? '/admin/locations' : '/admin/nodes/create'}
                                     className='inline-flex items-center justify-center gap-2'
@@ -1016,12 +1230,12 @@ export default function CreateServerPage() {
                 </div>
             )}
 
-            <div className='bg-card border-border mt-6 mb-8 rounded-xl border p-4 sm:p-6'>
+            <div className='fp-surface mt-6 mb-6 rounded-lg border px-4 py-3.5'>
                 <StepIndicator steps={wizardSteps} currentStep={currentStep} onStepClick={setCurrentStep} />
             </div>
 
             {autoFilledOnStep.length > 0 ? (
-                <div className='border-primary/30 bg-primary/5 mb-6 flex items-start gap-3 rounded-xl border p-4 text-sm'>
+                <div className='border-primary/30 bg-primary/5 mb-6 flex items-start gap-3 rounded-lg border p-4 text-sm'>
                     <Sparkles className='text-primary mt-0.5 h-4 w-4 shrink-0' aria-hidden />
                     <p>
                         {t('admin.servers.form.wizard.autofill.note', {
@@ -1060,6 +1274,8 @@ export default function CreateServerPage() {
                         fetchLocations={fetchLocations}
                         fetchNodes={fetchNodes}
                         fetchAllocations={fetchAllocations}
+                        autoNodeEnabled={autoNodeEnabled}
+                        onAutoNodeChange={handleAutoNodeChange}
                     />
                 )}
                 {currentStep === 3 && (
@@ -1087,7 +1303,7 @@ export default function CreateServerPage() {
                 {currentStep === 6 && <Step6Review {...stepProps} />}
             </div>
 
-            <div className='bg-card border-border mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 sm:p-6'>
+            <div className='fp-surface mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 sm:p-6'>
                 <Button variant='outline' onClick={handlePrevious} disabled={currentStep === 1} className='gap-2'>
                     <ChevronLeft className='h-4 w-4' />
                     {t('admin.servers.form.wizard.previous')}
@@ -1290,7 +1506,7 @@ function SelectionSheet<T extends { id: number | string }>({
                             placeholder={t('common.search')}
                             value={search}
                             onChange={(e) => onSearchChange(e.target.value)}
-                            className='pl-10'
+                            className='pl-9'
                         />
                     </div>
 
@@ -1310,7 +1526,7 @@ function SelectionSheet<T extends { id: number | string }>({
                                 <button
                                     key={item.id}
                                     onClick={() => onSelect(item)}
-                                    className='border-border/50 hover:border-primary hover:bg-primary/5 w-full cursor-pointer rounded-xl border p-3 text-left transition-all'
+                                    className='border-border/50 hover:border-primary hover:bg-primary/5 w-full cursor-pointer rounded-lg border p-3 text-left transition-all'
                                 >
                                     {renderItem(item)}
                                 </button>

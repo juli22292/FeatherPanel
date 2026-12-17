@@ -28,6 +28,7 @@ import { PageCard } from '@/components/featherui/PageCard';
 import { ResourceCard, ResourceTable } from '@/components/featherui/ResourceCard';
 import { TableSkeleton } from '@/components/featherui/TableSkeleton';
 import { ListEmptyState } from '@/components/featherui/ListEmptyState';
+import { ErrorState } from '@/components/featherui/ErrorState';
 import { Select } from '@/components/ui/select-native';
 import {
     Dialog,
@@ -56,6 +57,7 @@ import {
     Download,
     Upload,
     CloudDownload,
+    RefreshCw,
     BookOpen,
     Box,
     Wrench,
@@ -66,6 +68,7 @@ import {
 import { usePluginWidgets } from '@/hooks/usePluginWidgets';
 import { usePersistedListFilters } from '@/hooks/usePersistedListFilters';
 import { WidgetRenderer } from '@/components/server/WidgetRenderer';
+import type { SpellVersionStatus } from '@/components/admin/spell-versions/types';
 import { ListPagination } from '@/components/featherui/ListPagination';
 
 interface Spell {
@@ -127,7 +130,55 @@ export default function SpellsPage() {
     }, [urlRealmId, filters.realmId, patchFilters]);
 
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [spells, setSpells] = useState<Spell[]>([]);
+    const [versionStatuses, setVersionStatuses] = useState<Record<string, SpellVersionStatus>>({});
+    const [checkingUpdates, setCheckingUpdates] = useState(false);
+
+    const loadVersionStatuses = useCallback(async () => {
+        try {
+            const { data } = await axios.get('/api/admin/spell-versions/status');
+            setVersionStatuses(data.data.statuses || {});
+        } catch {
+            // Badges are optional: the list works without them.
+        }
+    }, []);
+
+    useEffect(() => {
+        void loadVersionStatuses();
+    }, [loadVersionStatuses]);
+
+    const checkAllSpellUpdates = async () => {
+        setCheckingUpdates(true);
+        try {
+            // The server checks the spells in batches, oldest check first, and reports how many
+            // are left. Keep going until every spell was checked, with a cap so a stuck counter
+            // cannot loop forever.
+            let updates = 0;
+            let remaining = 0;
+            for (let round = 0; round < 20; round++) {
+                const { data } = await axios.post('/api/admin/spell-versions/check');
+                const statuses = (data.data.statuses || {}) as Record<string, SpellVersionStatus>;
+                setVersionStatuses((prev) => ({ ...prev, ...statuses }));
+                updates += Object.values(statuses).filter((status) => status.update_available).length;
+                remaining = Number(data.data.remaining ?? 0);
+                if (remaining <= 0) break;
+            }
+            if (remaining > 0) {
+                toast.info(t('admin.spells.versions.check_all_partial', { remaining: String(remaining) }));
+            } else {
+                toast.success(
+                    updates > 0
+                        ? t('admin.spells.versions.check_all_updates', { count: String(updates) })
+                        : t('admin.spells.versions.check_all_none'),
+                );
+            }
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, t, 'admin.spells.versions.check_failed'));
+        } finally {
+            setCheckingUpdates(false);
+        }
+    };
     const [realms, setRealms] = useState<Realm[]>([]);
     const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
     const [currentRealm, setCurrentRealm] = useState<Realm | null>(null);
@@ -196,6 +247,7 @@ export default function SpellsPage() {
                     },
                 });
 
+                setLoadError(null);
                 setSpells(data.data.spells || []);
                 const apiPagination = data.data.pagination;
                 setPagination({
@@ -206,7 +258,7 @@ export default function SpellsPage() {
                 });
             } catch (error) {
                 console.error('Error fetching spells:', error);
-                toast.error(getApiErrorMessage(error, t, 'admin.spells.messages.fetch_failed'));
+                setLoadError(getApiErrorMessage(error, t, 'admin.spells.messages.fetch_failed'));
             } finally {
                 setLoading(false);
             }
@@ -483,6 +535,12 @@ export default function SpellsPage() {
                             </>
                         )}
                         {!isReorderMode && (
+                            <Button variant='outline' onClick={checkAllSpellUpdates} loading={checkingUpdates}>
+                                <RefreshCw className='mr-2 h-4 w-4' />
+                                {t('admin.spells.versions.check_all')}
+                            </Button>
+                        )}
+                        {!isReorderMode && (
                             <Button variant='outline' onClick={() => router.push('/admin/feathercloud/spells')}>
                                 <CloudDownload className='mr-2 h-4 w-4' />
                                 {t('admin.spells.browse_marketplace')}
@@ -535,6 +593,8 @@ export default function SpellsPage() {
 
             {loading ? (
                 <TableSkeleton count={5} />
+            ) : loadError && spells.length === 0 ? (
+                <ErrorState message={loadError} onRetry={() => setRefreshKey((k) => k + 1)} />
             ) : spells.length === 0 ? (
                 <ListEmptyState
                     icon={Sparkles}
@@ -549,7 +609,7 @@ export default function SpellsPage() {
             ) : isReorderMode ? (
                 <div className='space-y-6'>
                     {hasOrderChanges && (
-                        <div className='flex items-center gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4 text-sm text-amber-600'>
+                        <div className='text-foreground fp-surface-inset flex items-center gap-2 rounded-lg border p-4 text-sm [&_svg]:text-amber-500'>
                             <AlertCircle className='h-4 w-4' />
                             {t('admin.spells.order.unsaved_changes')}
                         </div>
@@ -566,6 +626,7 @@ export default function SpellsPage() {
                                     </div>
                                     <div className='flex flex-col gap-0.5'>
                                         <Button
+                                            aria-label={t('common.moveUp')}
                                             variant='ghost'
                                             size='icon'
                                             className='h-6 w-6'
@@ -575,6 +636,7 @@ export default function SpellsPage() {
                                             <ArrowUp className='h-3 w-3' />
                                         </Button>
                                         <Button
+                                            aria-label={t('common.moveDown')}
                                             variant='ghost'
                                             size='icon'
                                             className='h-6 w-6'
@@ -585,7 +647,7 @@ export default function SpellsPage() {
                                         </Button>
                                     </div>
                                     <div className='min-w-0 flex-1'>
-                                        <p className='truncate font-bold'>{spell.name}</p>
+                                        <p className='truncate font-semibold'>{spell.name}</p>
                                         {spell.author ? (
                                             <p className='text-muted-foreground truncate text-xs'>{spell.author}</p>
                                         ) : null}
@@ -604,16 +666,33 @@ export default function SpellsPage() {
                             title={spell.name}
                             subtitle={spell.realm_name || t('ui.admin.spells.noRealm')}
                             icon={Sparkles}
-                            badges={
-                                spell.author
+                            badges={[
+                                ...(spell.author
                                     ? [
                                           {
                                               label: spell.author,
-                                              className: 'bg-blue-500/10 text-blue-600 border-blue-500/20',
+                                              className:
+                                                  'bg-sky-500/10 border-sky-500/25 text-sky-700 dark:text-sky-400',
                                           },
                                       ]
-                                    : []
-                            }
+                                    : []),
+                                ...(versionStatuses[String(spell.id)]?.pinned
+                                    ? [
+                                          {
+                                              label: t('admin.spells.versions.pinned'),
+                                              className: 'bg-muted text-muted-foreground border-border',
+                                          },
+                                      ]
+                                    : versionStatuses[String(spell.id)]?.update_available
+                                      ? [
+                                            {
+                                                label: t('admin.spells.versions.update_available'),
+                                                className:
+                                                    'bg-amber-500/10 border-amber-500/25 text-amber-700 dark:text-amber-400',
+                                            },
+                                        ]
+                                      : []),
+                            ]}
                             description={
                                 <div className='text-muted-foreground mt-1 line-clamp-2 text-sm'>
                                     {spell.description || t('ui.admin.spells.noDescription')}
@@ -622,19 +701,26 @@ export default function SpellsPage() {
                             actions={
                                 <div className='flex items-center gap-2'>
                                     <Button
+                                        aria-label={t('common.edit')}
                                         size='sm'
                                         variant='ghost'
                                         onClick={() => router.push(`/admin/spells/${spell.id}/edit`)}
                                     >
                                         <Pencil className='h-4 w-4' />
                                     </Button>
-                                    <Button size='sm' variant='ghost' onClick={() => handleExport(spell)}>
+                                    <Button
+                                        aria-label={t('common.download')}
+                                        size='sm'
+                                        variant='ghost'
+                                        onClick={() => handleExport(spell)}
+                                    >
                                         <Download className='h-4 w-4' />
                                     </Button>
                                     <Button
+                                        aria-label={t('common.delete')}
                                         size='sm'
                                         variant='ghost'
-                                        className='text-destructive hover:text-destructive hover:bg-destructive/10'
+                                        className='hover:text-destructive hover:bg-destructive/10'
                                         onClick={() => handleDelete(spell)}
                                     >
                                         <Trash2 className='h-4 w-4' />
@@ -649,6 +735,7 @@ export default function SpellsPage() {
             {pagination.totalPages > 1 && !isReorderMode && (
                 <div className='mt-8 flex items-center justify-center gap-2'>
                     <Button
+                        aria-label={t('common.previousPage')}
                         variant='outline'
                         size='icon'
                         disabled={!pagination.hasPrev}
@@ -660,6 +747,7 @@ export default function SpellsPage() {
                         {page} / {pagination.totalPages}
                     </span>
                     <Button
+                        aria-label={t('common.nextPage')}
                         variant='outline'
                         size='icon'
                         disabled={!pagination.hasNext}
@@ -723,7 +811,9 @@ export default function SpellsPage() {
                     </DialogHeader>
                     <div className='space-y-4 py-4'>
                         <div className='space-y-2'>
-                            <Label>{t('admin.spells.form.realm')} *</Label>
+                            <Label>
+                                {t('admin.spells.form.realm')} <span className='font-semibold text-red-500'>*</span>
+                            </Label>
                             <Select value={importRealmId} onChange={(e) => setImportRealmId(e.target.value)}>
                                 <option value=''>{t('admin.spells.form.realm_placeholder')}</option>
                                 {realms.map((realm) => (
@@ -764,7 +854,10 @@ export default function SpellsPage() {
                         }}
                     >
                         <div className='space-y-2'>
-                            <Label htmlFor='spell-import-url'>{t('admin.spells.import_url_label')} *</Label>
+                            <Label htmlFor='spell-import-url'>
+                                {t('admin.spells.import_url_label')}{' '}
+                                <span className='font-semibold text-red-500'>*</span>
+                            </Label>
                             <Input
                                 id='spell-import-url'
                                 type='url'
@@ -778,7 +871,9 @@ export default function SpellsPage() {
                             <p className='text-muted-foreground text-xs'>{t('admin.spells.import_url_help')}</p>
                         </div>
                         <div className='space-y-2'>
-                            <Label>{t('admin.spells.form.realm')} *</Label>
+                            <Label>
+                                {t('admin.spells.form.realm')} <span className='font-semibold text-red-500'>*</span>
+                            </Label>
                             <Select
                                 value={urlImportRealmId}
                                 onChange={(e) => setUrlImportRealmId(e.target.value)}

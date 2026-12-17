@@ -306,7 +306,7 @@ class FeatherPanelPremium
      *
      * @return array<string, bool>
      */
-    private static function normalizeFeatures(array $input): array
+    public static function normalizeFeatures(array $input): array
     {
         $features = self::defaultFeatures();
         foreach (self::FEATURE_KEYS as $key) {

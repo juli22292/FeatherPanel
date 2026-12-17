@@ -273,6 +273,8 @@ PHP);
         $state = PluginHealth::readState($plugin);
         $this->assertFalse(!empty($state['autoDisabled']));
         $this->assertSame(0, (int) $state['failureCount']);
+        $this->assertNull($state['lastError']);
+        $this->assertNotEmpty($state['errors']);
     }
 
     public function testRepeatedFailuresSetAutoDisabled(): void
@@ -289,6 +291,24 @@ PHP);
         $diag = PluginHealth::diagnostics($plugin);
         $this->assertTrue($diag['autoDisabled']);
         $this->assertNotEmpty($diag['autoDisabledReason']);
+    }
+
+    public function testFailuresOutsideTheWindowDoNotAutoDisable(): void
+    {
+        $plugin = 'stalefail';
+        PluginIsolation::clearQuarantine($plugin);
+        PluginIsolation::fail($plugin, 'event', 'one');
+        PluginIsolation::clearQuarantine($plugin);
+        PluginIsolation::fail($plugin, 'event', 'two');
+        PluginHealth::patchState($plugin, static function (array $state): array {
+            $state['lastFailureAt'] = gmdate('c', time() - PluginHealth::FAILURE_COUNT_WINDOW_SECONDS - 60);
+
+            return $state;
+        });
+        PluginIsolation::clearQuarantine($plugin);
+        PluginIsolation::fail($plugin, 'event', 'three later');
+        $this->assertFalse(PluginIsolation::isAutoDisabled($plugin));
+        $this->assertSame(1, (int) PluginHealth::readState($plugin)['failureCount']);
     }
 
     public function testKernelWithManyBrokenPluginsLeavesSettingsHealthy(): void

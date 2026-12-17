@@ -29,6 +29,7 @@ use App\Chat\Database;
 use App\Chat\Allocation;
 use App\Helpers\UUIDUtils;
 use App\Chat\SpellVariable;
+use App\Helpers\TeamAccess;
 use App\Helpers\TimeHelper;
 use App\Chat\ServerActivity;
 use App\Chat\ServerDatabase;
@@ -40,6 +41,7 @@ use OpenApi\Attributes as OA;
 use App\Chat\DatabaseInstance;
 use App\Config\ConfigInterface;
 use App\Helpers\WingsUrlHelper;
+use App\Helpers\ServerBandwidth;
 use App\Mail\MailTemplateSupport;
 use App\Services\Quota\DiskQuota;
 use App\Chat\ServerCustomVariable;
@@ -50,6 +52,7 @@ use App\Mail\templates\ServerCreated;
 use App\Mail\templates\ServerDeleted;
 use App\Mail\templates\ServerUnbanned;
 use App\Helpers\ModerationReasonHelper;
+use App\Services\NodeVisibilityService;
 use App\Plugins\Events\Events\ServerEvent;
 use App\Services\Webhooks\WebhookPayloads;
 use App\Services\Backup\BackupFifoEviction;
@@ -58,6 +61,8 @@ use App\Services\Webhooks\WebhookDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use App\Services\Notifications\WarningService;
 use Symfony\Component\HttpFoundation\Response;
+use App\Services\Placement\NodePlacementService;
+use App\Services\FeatherNest\FeatherNestInstances;
 use App\Services\Subdomain\SubdomainCleanupService;
 
 #[OA\Schema(
@@ -73,7 +78,8 @@ use App\Services\Subdomain\SubdomainCleanupService;
         new OA\Property(property: 'image', type: 'string', description: 'Server Docker image'),
         new OA\Property(property: 'status', type: 'string', description: 'Server status', enum: ['installing', 'install_failed', 'suspended', 'running', 'stopping', 'stopped', 'starting', 'restarting', 'backuping', 'restoring_backup', 'deleting_backup', 'transferring', 'offline', 'error']),
         new OA\Property(property: 'node_id', type: 'integer', description: 'Node ID'),
-        new OA\Property(property: 'owner_id', type: 'integer', description: 'Owner user ID'),
+        new OA\Property(property: 'owner_id', type: 'integer', nullable: true, description: 'Owner user ID (null for system servers)'),
+        new OA\Property(property: 'is_system', type: 'boolean', description: 'System server: owned by the panel instead of a user account'),
         new OA\Property(property: 'memory', type: 'integer', description: 'Memory limit in MB'),
         new OA\Property(property: 'swap', type: 'integer', description: 'Swap limit in MB'),
         new OA\Property(property: 'disk', type: 'integer', description: 'Disk limit in MB'),
@@ -115,18 +121,21 @@ use App\Services\Subdomain\SubdomainCleanupService;
 #[OA\Schema(
     schema: 'ServerCreate',
     type: 'object',
-    required: ['node_id', 'name', 'owner_id', 'memory', 'swap', 'disk', 'io', 'cpu', 'allocation_id', 'realms_id', 'spell_id', 'startup', 'image'],
+    required: ['name', 'memory', 'swap', 'disk', 'io', 'cpu', 'realms_id', 'spell_id', 'startup', 'image'],
     properties: [
-        new OA\Property(property: 'node_id', type: 'integer', description: 'Node ID', minimum: 1),
+        new OA\Property(property: 'node_id', description: 'Node ID, or "auto" to let the panel pick the least loaded node that has room and a free allocation (when enabled in settings). Required unless auto is the panel default, in which case it may be omitted.', oneOf: [new OA\Schema(type: 'integer', minimum: 1), new OA\Schema(type: 'string', enum: ['auto'])]),
+        new OA\Property(property: 'location_id', type: 'integer', description: 'With node_id "auto": only consider nodes in this location', minimum: 1),
+        new OA\Property(property: 'node_ids', type: 'array', items: new OA\Items(type: 'integer'), description: 'With node_id "auto": only consider these nodes'),
         new OA\Property(property: 'name', type: 'string', description: 'Server name', minLength: 1, maxLength: 191),
         new OA\Property(property: 'description', type: 'string', nullable: true, description: 'Server description (optional)', maxLength: 65535),
-        new OA\Property(property: 'owner_id', type: 'integer', description: 'Owner user ID', minimum: 1),
+        new OA\Property(property: 'owner_id', type: 'integer', description: 'Owner user ID. Required unless is_system is true (system servers have no owner)', minimum: 1),
+        new OA\Property(property: 'is_system', type: 'boolean', description: 'System server: owned by the panel instead of a user account. Only staff can see and manage it'),
         new OA\Property(property: 'memory', type: 'integer', description: 'Memory limit in MB', minimum: 128),
         new OA\Property(property: 'swap', type: 'integer', description: 'Swap limit in MB (-1 = unlimited, 0 = disabled)', minimum: -1),
         new OA\Property(property: 'disk', type: 'integer', description: 'Disk limit in MB', minimum: 1024),
         new OA\Property(property: 'io', type: 'integer', description: 'IO limit', minimum: 10),
         new OA\Property(property: 'cpu', type: 'integer', description: 'CPU limit percentage', minimum: 10),
-        new OA\Property(property: 'allocation_id', type: 'integer', description: 'Allocation ID', minimum: 1),
+        new OA\Property(property: 'allocation_id', description: 'Allocation ID, or "auto" for the first free allocation on the node (also used when the node is "auto"). Required unless the node is "auto" or auto is the panel default.', oneOf: [new OA\Schema(type: 'integer', minimum: 1), new OA\Schema(type: 'string', enum: ['auto'])]),
         new OA\Property(property: 'realms_id', type: 'integer', description: 'Realm ID', minimum: 1),
         new OA\Property(property: 'spell_id', type: 'integer', description: 'Spell ID', minimum: 1),
         new OA\Property(property: 'startup', type: 'string', description: 'Server startup command', minLength: 1, maxLength: 65535),
@@ -153,7 +162,8 @@ use App\Services\Subdomain\SubdomainCleanupService;
         new OA\Property(property: 'node_id', type: 'integer', description: 'Node ID', minimum: 1),
         new OA\Property(property: 'name', type: 'string', description: 'Server name', minLength: 1, maxLength: 191),
         new OA\Property(property: 'description', type: 'string', description: 'Server description', maxLength: 65535),
-        new OA\Property(property: 'owner_id', type: 'integer', description: 'Owner user ID', minimum: 1),
+        new OA\Property(property: 'owner_id', type: 'integer', description: 'Owner user ID. Required unless is_system is true (system servers have no owner)', minimum: 1),
+        new OA\Property(property: 'is_system', type: 'boolean', description: 'System server: owned by the panel instead of a user account. Only staff can see and manage it'),
         new OA\Property(property: 'memory', type: 'integer', description: 'Memory limit in MB', minimum: 128),
         new OA\Property(property: 'swap', type: 'integer', description: 'Swap limit in MB (-1 = unlimited, 0 = disabled)', minimum: -1),
         new OA\Property(property: 'disk', type: 'integer', description: 'Disk limit in MB', minimum: 1024),
@@ -247,6 +257,13 @@ class ServersController
                 schema: new OA\Schema(type: 'integer')
             ),
             new OA\Parameter(
+                name: 'is_system',
+                in: 'query',
+                description: 'true = only system servers, false = only user servers, empty = all',
+                required: false,
+                schema: new OA\Schema(type: 'boolean')
+            ),
+            new OA\Parameter(
                 name: 'node_id',
                 in: 'query',
                 description: 'Filter servers by node ID',
@@ -303,6 +320,13 @@ class ServersController
                 schema: new OA\Schema(type: 'string')
             ),
             new OA\Parameter(
+                name: 'status_filter',
+                in: 'query',
+                description: 'Filter by last reported server status. Needs reconciliation shows non-suspended servers with a recorded runtime error or crash.',
+                required: false,
+                schema: new OA\Schema(type: 'string', default: 'all', enum: ['all', 'online', 'offline', 'suspended', 'needs_reconciliation', 'active'])
+            ),
+            new OA\Parameter(
                 name: 'sort_by',
                 in: 'query',
                 description: 'Field to sort servers by (id, name, created_at, updated_at)',
@@ -324,6 +348,7 @@ class ServersController
                 content: new OA\JsonContent(
                     properties: [
                         new OA\Property(property: 'servers', type: 'array', items: new OA\Items(ref: '#/components/schemas/Server')),
+                        new OA\Property(property: 'status_counts', description: 'Counts per status category after search and other filters, before pagination', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'integer')),
                         new OA\Property(property: 'pagination', ref: '#/components/schemas/ServerPagination'),
                         new OA\Property(property: 'search', type: 'object', properties: [
                             new OA\Property(property: 'query', type: 'string'),
@@ -332,6 +357,7 @@ class ServersController
                     ]
                 )
             ),
+            new OA\Response(response: 400, description: 'Invalid status filter'),
             new OA\Response(response: 401, description: 'Unauthorized'),
             new OA\Response(response: 403, description: 'Forbidden - Insufficient permissions'),
         ]
@@ -341,7 +367,20 @@ class ServersController
         $page = (int) $request->query->get('page', 1);
         $limit = (int) $request->query->get('limit', 10);
         $search = $request->query->get('search', '');
+        $statusFilter = $request->query->get('status_filter', 'all');
+        if (!in_array($statusFilter, Server::statusFilters(), true)) {
+            return ApiResponse::error('Invalid server status filter', 'INVALID_STATUS_FILTER', 400);
+        }
+
         $ownerId = $request->query->get('owner_id');
+        $isSystemRaw = $request->query->get('is_system');
+        $isSystem = null;
+        if ($isSystemRaw !== null && $isSystemRaw !== '' && $isSystemRaw !== 'all') {
+            $isSystem = filter_var($isSystemRaw, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($isSystem === null) {
+                return ApiResponse::error('is_system must be true or false', 'INVALID_SYSTEM_FILTER', 400);
+            }
+        }
         $nodeId = $request->query->get('node_id');
         $realmId = $request->query->get('realm_id');
         $spellId = $request->query->get('spell_id');
@@ -379,21 +418,29 @@ class ServersController
             $limit = 100;
         }
 
+        $filters = [
+            'search' => $search,
+            'ownerId' => $ownerId,
+            'nodeId' => $nodeId,
+            'realmId' => $realmId,
+            'spellId' => $spellId,
+            'locationId' => $locationId,
+            'serverId' => $serverId,
+            'uuid' => $uuid ?: null,
+            'uuidShort' => $uuidShort ?: null,
+            'externalId' => $externalId ?: null,
+            'allowedNodeIds' => NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings'),
+            'isSystem' => $isSystem,
+        ];
+        $statusCounts = Server::getStatusCounts(...$filters);
+        $total = $statusCounts[$statusFilter];
         $servers = Server::searchServers(
+            ...$filters,
             page: $page,
             limit: $limit,
-            search: $search,
-            fields: [],
             sortBy: $sortBy,
             sortOrder: $sortOrder,
-            ownerId: $ownerId,
-            nodeId: $nodeId,
-            realmId: $realmId,
-            spellId: $spellId,
-            serverId: $serverId,
-            uuid: $uuid ?: null,
-            uuidShort: $uuidShort ?: null,
-            externalId: $externalId ?: null,
+            statusFilter: $statusFilter,
         );
 
         // Add related data to each server (one query per relation, not per row)
@@ -434,24 +481,13 @@ class ServersController
             $server = TimeHelper::normaliseRow($server, ['installed_at']);
         }
 
-        $total = Server::getCount(
-            $search,
-            $ownerId,
-            $nodeId,
-            $realmId,
-            $spellId,
-            null,
-            $serverId,
-            $uuid ?: null,
-            $uuidShort ?: null,
-            $externalId ?: null,
-        );
         $totalPages = ceil($total / $limit);
-        $from = ($page - 1) * $limit + 1;
-        $to = min($from + $limit - 1, $total);
+        $from = $servers === [] ? 0 : ($page - 1) * $limit + 1;
+        $to = $servers === [] ? 0 : $from + count($servers) - 1;
 
         return ApiResponse::success([
             'servers' => $servers,
+            'status_counts' => $statusCounts,
             'pagination' => [
                 'current_page' => $page,
                 'per_page' => $limit,
@@ -519,7 +555,7 @@ class ServersController
     public function show(Request $request, int $id): Response
     {
         $server = Server::getServerById($id);
-        if (!$server) {
+        if (!$server || !NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', (int) ($server['node_id'] ?? 0))) {
             return ApiResponse::error('Server not found', 'SERVER_NOT_FOUND', 404);
         }
 
@@ -573,15 +609,19 @@ class ServersController
         $attachedMounts = Mount::getMountsAttachedToServer((int) $server['id']);
         $server['mounts'] = $attachedMounts;
         $server['mount_ids'] = array_map(static fn (array $m): int => (int) $m['id'], $attachedMounts);
+        // Bonus traffic still valid in the current quota period (an older bonus has ended).
+        $server['bandwidth_bonus_current_gb'] = ServerBandwidth::bonusGb($server) ?: null;
 
         // Add SFTP information (similar to user controller)
         $sftpHost = Node::getSftpHostname($server['node']);
+        // System servers have no owner: staff sign in to SFTP with their own account.
+        $sftpUsername = strtolower((string) ($server['owner']['username'] ?? ($request->attributes->get('user')['username'] ?? ''))) . '.' . $server['uuidShort'];
         $sftp = [
             'host' => $sftpHost,
             'port' => $server['node']['daemonSFTP'] ?? 2022,
-            'username' => strtolower($server['owner']['username']) . '.' . $server['uuidShort'],
+            'username' => $sftpUsername,
             'password' => '#AUTH_PASSWORD#',
-            'url' => 'sftp://' . $sftpHost . ':' . ($server['node']['daemonSFTP'] ?? 2022) . '/' . strtolower($server['owner']['username']) . '.' . $server['uuidShort'],
+            'url' => 'sftp://' . $sftpHost . ':' . ($server['node']['daemonSFTP'] ?? 2022) . '/' . $sftpUsername,
         ];
         $server['sftp'] = $sftp;
 
@@ -660,6 +700,10 @@ class ServersController
         ];
         if (in_array($envVariable, $reservedVariables, true) || str_starts_with($envVariable, 'P_SERVER_')) {
             return ApiResponse::error('This environment variable name is reserved', 'RESERVED_ENV_VARIABLE', 400);
+        }
+
+        if (ServerCustomVariable::clashesWithSpellVariable((int) $server['spell_id'], $envVariable)) {
+            return ApiResponse::error('This environment variable name is used by the server spell', 'RESERVED_ENV_VARIABLE', 400);
         }
 
         if (ServerCustomVariable::envVariableExists((int) $server['id'], $envVariable)) {
@@ -783,7 +827,7 @@ class ServersController
         }
 
         $server = Server::getServerByExternalId($externalId);
-        if (!$server) {
+        if (!$server || !NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', (int) ($server['node_id'] ?? 0))) {
             return ApiResponse::error('Server not found', 'SERVER_NOT_FOUND', 404);
         }
 
@@ -839,12 +883,14 @@ class ServersController
 
         // Add SFTP information (similar to user controller)
         $sftpHost = Node::getSftpHostname($server['node']);
+        // System servers have no owner: staff sign in to SFTP with their own account.
+        $sftpUsername = strtolower((string) ($server['owner']['username'] ?? ($request->attributes->get('user')['username'] ?? ''))) . '.' . $server['uuidShort'];
         $sftp = [
             'host' => $sftpHost,
             'port' => $server['node']['daemonSFTP'] ?? 2022,
-            'username' => strtolower($server['owner']['username']) . '.' . $server['uuidShort'],
+            'username' => $sftpUsername,
             'password' => '#AUTH_PASSWORD#',
-            'url' => 'sftp://' . $sftpHost . ':' . ($server['node']['daemonSFTP'] ?? 2022) . '/' . strtolower($server['owner']['username']) . '.' . $server['uuidShort'],
+            'url' => 'sftp://' . $sftpHost . ':' . ($server['node']['daemonSFTP'] ?? 2022) . '/' . $sftpUsername,
         ];
         $server['sftp'] = $sftp;
 
@@ -907,16 +953,88 @@ class ServersController
             return ApiResponse::error('Invalid JSON in request body', 'INVALID_JSON', 400);
         }
 
-        if (!isset($data['owner_id']) || !is_numeric($data['owner_id'])) {
-            return ApiResponse::error('Missing required field: owner_id', 'MISSING_REQUIRED_FIELDS', 400);
+        // A system server belongs to the panel itself: no owner account, no owner quota and no owner email.
+        $isSystemServer = false;
+        if (array_key_exists('is_system', $data) && $data['is_system'] !== null) {
+            $parsedSystem = filter_var($data['is_system'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($parsedSystem === null) {
+                return ApiResponse::error('is_system must be true or false', 'INVALID_DATA_TYPE', 400);
+            }
+            $isSystemServer = $parsedSystem;
         }
 
-        $user = User::getUserById((int) $data['owner_id']);
-        if (!$user) {
-            return ApiResponse::error('User not found', 'USER_NOT_FOUND', 404);
+        $user = null;
+        if ($isSystemServer) {
+            $data['owner_id'] = null;
+            $data['is_system'] = 1;
+        } else {
+            unset($data['is_system']);
+            if (!isset($data['owner_id']) || !is_numeric($data['owner_id'])) {
+                return ApiResponse::error('Missing required field: owner_id', 'MISSING_REQUIRED_FIELDS', 400);
+            }
+
+            $user = User::getUserById((int) $data['owner_id']);
+            if (!$user) {
+                return ApiResponse::error('User not found', 'USER_NOT_FOUND', 404);
+            }
         }
 
         $config = App::getInstance(true)->getConfig();
+
+        // "auto" node and/or allocation: the panel picks the least loaded node that fits. Callers that
+        // send a node ID and an allocation ID are not affected.
+        $nodeInput = $data['node_id'] ?? null;
+        $allocationInput = $data['allocation_id'] ?? null;
+        $nodeIsAuto = (is_string($nodeInput) && strtolower(trim($nodeInput)) === NodePlacementService::MODE_AUTO)
+            || (($nodeInput === null || $nodeInput === '') && NodePlacementService::isDefault());
+        $allocationIsAuto = (is_string($allocationInput) && strtolower(trim($allocationInput)) === NodePlacementService::MODE_AUTO)
+            || (($allocationInput === null || $allocationInput === '') && $nodeIsAuto);
+        $placement = null;
+        $placementLock = null;
+        // A local or PBS backup can only be restored on the node that holds it: limit the automatic choice to it.
+        if ($nodeIsAuto && isset($data['restore_backup_uuid']) && is_string($data['restore_backup_uuid']) && $data['restore_backup_uuid'] !== '') {
+            $restoreSource = \App\Chat\Backup::getBackupByUuid(strtolower(trim($data['restore_backup_uuid'])));
+            $allowedNodes = $restoreSource ? \App\Services\Backup\ServerFromBackupService::allowedNodeIds($restoreSource) : null;
+            if ($allowedNodes !== null && $allowedNodes !== []) {
+                $requested = isset($data['node_ids']) && is_array($data['node_ids']) ? array_map('intval', $data['node_ids']) : [];
+                $data['node_ids'] = $requested === [] ? $allowedNodes : array_values(array_intersect($allowedNodes, $requested));
+                if ($data['node_ids'] === []) {
+                    return ApiResponse::error('This backup is stored on its node, so the new server has to be created on the same node', 'BACKUP_NODE_MISMATCH', 422);
+                }
+            }
+        }
+        $visibleNodeIds = NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings');
+        if ($nodeIsAuto && $visibleNodeIds !== null) {
+            $requestedNodeIds = self::parseIdList($data['node_ids'] ?? null);
+            if ($requestedNodeIds === null) {
+                return ApiResponse::error('node_ids must contain only positive integers', 'INVALID_DATA_TYPE', 400);
+            }
+            $nodePool = $requestedNodeIds === []
+                ? $visibleNodeIds
+                : array_values(array_intersect($requestedNodeIds, $visibleNodeIds));
+            if ($nodePool === []) {
+                return ApiResponse::error('No eligible nodes are available in your visibility scope', 'NO_VISIBLE_NODES', 422);
+            }
+            $data['node_ids'] = $nodePool;
+        }
+
+        if ($nodeIsAuto || $allocationIsAuto) {
+            if ($nodeIsAuto && !NodePlacementService::isEnabled()) {
+                return ApiResponse::error('Automatic node selection is turned off in the panel settings', 'AUTO_NODE_DISABLED', 400);
+            }
+            $autoError = $this->resolveAutoPlacement($request, $data, $nodeIsAuto, $allocationIsAuto, $placement, $placementLock);
+            if ($autoError instanceof Response) {
+                return $autoError;
+            }
+        }
+
+        if (
+            isset($data['node_id']) && is_numeric($data['node_id'])
+            && !NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', (int) $data['node_id'])
+        ) {
+            return ApiResponse::error('Node not found', 'NODE_NOT_FOUND', 404);
+        }
+
         // Required fields for server creation
         $requiredFields = [
             'node_id',
@@ -933,6 +1051,9 @@ class ServersController
             'startup',
             'image',
         ];
+        if ($isSystemServer) {
+            $requiredFields = array_values(array_diff($requiredFields, ['owner_id']));
+        }
 
         $missingFields = [];
         foreach ($requiredFields as $field) {
@@ -948,7 +1069,7 @@ class ServersController
         $mountIdsForCreate = null;
         if (array_key_exists('mount_ids', $data)) {
             if (!is_array($data['mount_ids'])) {
-                return ApiResponse::error('mount_ids must be an array', 'INVALID_MOUNTS', 400);
+                return ApiResponse::error('mount_ids must contain only positive integers', 'INVALID_MOUNTS', 400);
             }
             $parsedMount = self::parseStrictPositiveIntegerIds($data['mount_ids'], 'mount_ids');
             if ($parsedMount instanceof Response) {
@@ -963,7 +1084,9 @@ class ServersController
 
         // Validate data types
         // Fields that must be positive integers (> 0)
-        $strictPositiveFields = ['node_id', 'owner_id', 'allocation_id', 'realms_id', 'spell_id', 'io'];
+        $strictPositiveFields = $isSystemServer
+            ? ['node_id', 'allocation_id', 'realms_id', 'spell_id', 'io']
+            : ['node_id', 'owner_id', 'allocation_id', 'realms_id', 'spell_id', 'io'];
         foreach ($strictPositiveFields as $field) {
             if (!is_numeric($data[$field]) || (int) $data[$field] <= 0) {
                 return ApiResponse::error(ucfirst(str_replace('_', ' ', $field)) . ' must be a positive integer', 'INVALID_DATA_TYPE', 400);
@@ -983,7 +1106,7 @@ class ServersController
             return ApiResponse::error('Swap must be -1 (unlimited), 0 (disabled), or a positive integer', 'INVALID_DATA_TYPE', 400);
         }
 
-        $quotaError = DiskQuota::check((int) $data['owner_id'], (int) $data['disk']);
+        $quotaError = $isSystemServer ? null : DiskQuota::check((int) $data['owner_id'], (int) $data['disk']);
         if ($quotaError !== null) {
             return ApiResponse::error($quotaError['message'], $quotaError['code'], 422);
         }
@@ -1044,7 +1167,7 @@ class ServersController
         }
 
         // Validate foreign key relationships
-        if (!User::getUserById($data['owner_id'])) {
+        if (!$isSystemServer && !User::getUserById((int) $data['owner_id'])) {
             return ApiResponse::error('Invalid owner_id: User not found', 'INVALID_OWNER_ID', 400);
         }
         $nodeInfo = Node::getNodeById($data['node_id']);
@@ -1066,6 +1189,43 @@ class ServersController
         if ($existingServer) {
             return ApiResponse::error('Allocation is already in use by another server', 'ALLOCATION_IN_USE', 400);
         }
+
+        // Creating the server from a backup: the backup has to be restorable on the chosen node,
+        // the install script is skipped and the files are restored once Wings set the server up.
+        $restoreBackup = null;
+        $restoreStartOnCompletion = !array_key_exists('restore_start_on_completion', $data) || (bool) $data['restore_start_on_completion'];
+        if (isset($data['restore_backup_uuid']) && $data['restore_backup_uuid'] !== '') {
+            $actorUuid = (string) ($request->attributes->get('user')['uuid'] ?? '');
+            if (!\App\Helpers\PermissionHelper::hasPermission($actorUuid, \App\Permissions::ADMIN_BACKUPS_RESTORE)) {
+                return ApiResponse::error('You do not have permission to restore backups', 'PERMISSION_DENIED', 403);
+            }
+            if (!is_string($data['restore_backup_uuid'])) {
+                return ApiResponse::error('restore_backup_uuid must be a string', 'INVALID_DATA_TYPE', 400);
+            }
+            try {
+                $backupUuid = strtolower(trim($data['restore_backup_uuid']));
+                if (!preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/', $backupUuid)) {
+                    return ApiResponse::error('Invalid backup identifier', 'INVALID_BACKUP_UUID', 400);
+                }
+                $backupRow = \App\Chat\Backup::getBackupByUuid($backupUuid);
+                if (!$backupRow) {
+                    return ApiResponse::error('Backup not found', 'BACKUP_NOT_FOUND', 404);
+                }
+                $sourceServer = \App\Services\Backup\ServerFromBackupService::sourceServerFor($backupRow);
+                $sourceNodeId = (int) ($sourceServer['node_id'] ?? 0);
+                if (
+                    NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings') !== null
+                    && ($sourceNodeId <= 0 || !NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', $sourceNodeId))
+                ) {
+                    return ApiResponse::error('Backup not found', 'BACKUP_NOT_FOUND', 404);
+                }
+                $restoreBackup = \App\Services\Backup\ServerFromBackupService::validateForNode($backupUuid, (int) $data['node_id']);
+            } catch (\App\Services\Backup\ServerFromBackupException $e) {
+                return ApiResponse::error($e->getMessage(), $e->errorCode(), $e->status());
+            }
+            $data['skip_scripts'] = 1;
+        }
+        unset($data['restore_backup_uuid'], $data['restore_start_on_completion']);
 
         // Generate UUIDs
         $data['uuid'] = UUIDUtils::generateV4();
@@ -1139,9 +1299,11 @@ class ServersController
                 // instead of a database error.
                 $existingServer = Server::getServerByExternalId($data['external_id']);
                 if ($existingServer) {
-                    return ApiResponse::error('A server with this external_id already exists', 'EXTERNAL_ID_IN_USE', 409, [
-                        'server_id' => (int) $existingServer['id'],
-                    ]);
+                    $details = NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', (int) ($existingServer['node_id'] ?? 0))
+                        ? ['server_id' => (int) $existingServer['id']]
+                        : [];
+
+                    return ApiResponse::error('A server with this external_id already exists', 'EXTERNAL_ID_IN_USE', 409, $details);
                 }
             }
         }
@@ -1213,8 +1375,16 @@ class ServersController
         $allocationClaimed = Allocation::assignToServer($data['allocation_id'], $serverId);
         if (!$allocationClaimed) {
             App::getInstance(true)->getLogger()->error('Failed to claim allocation for server ID: ' . $serverId);
+            if ($placement !== null) {
+                // An allocation the panel picked itself was taken in the meantime; do not leave a server without one.
+                Server::hardDeleteServer($serverId);
+
+                return ApiResponse::error('The allocation chosen for this server was taken, please try again', 'ALLOCATION_IN_USE', 409);
+            }
             // Note: We don't fail the server creation, but log the error
         }
+        // The server row and its allocation are in place: the next placement sees both.
+        $placementLock?->release();
 
         if (!empty($variables)) {
             App::getInstance(true)->getLogger()->debug('Creating ' . count($variables) . ' server variables for server ID: ' . $serverId);
@@ -1237,6 +1407,15 @@ class ServersController
             }
         }
 
+        if ($restoreBackup !== null) {
+            $actorId = isset($request->attributes->get('user')['id']) ? (int) $request->attributes->get('user')['id'] : null;
+            if (!\App\Services\Backup\ServerFromBackupService::queueRestore((int) $serverId, $restoreBackup, $restoreStartOnCompletion, $actorId)) {
+                Server::hardDeleteServer($serverId);
+
+                return ApiResponse::error('Failed to queue the backup restore for the new server', 'RESTORE_QUEUE_FAILED', 500);
+            }
+        }
+
         $scheme = $nodeInfo['scheme'];
         $host = $nodeInfo['fqdn'];
         $port = $nodeInfo['daemonListen'];
@@ -1256,7 +1435,8 @@ class ServersController
 
             $wingsData = [
                 'uuid' => $data['uuid'],
-                'start_on_completion' => true,
+                // A server created from a backup starts after its files were restored instead.
+                'start_on_completion' => $restoreBackup === null,
             ];
 
             $response = $wings->getServer()->createServer($wingsData);
@@ -1331,27 +1511,111 @@ class ServersController
             $appUrl = $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems');
             $createdServer = Server::getServerById((int) $serverId);
             $uuidShort = is_array($createdServer) ? (string) ($createdServer['uuidShort'] ?? '') : '';
-            ServerCreated::send([
-                'email' => $user['email'],
-                'subject' => 'New server created on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_url' => $appUrl,
-                'first_name' => $user['first_name'],
-                'last_name' => $user['last_name'],
-                'username' => $user['username'],
-                'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
-                'uuid' => $user['uuid'],
-                'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
-                'server_name' => $data['name'],
-                'server_ip' => is_array($allocation) ? $allocation['ip'] . ':' . $allocation['port'] : '',
-                'panel_url' => MailTemplateSupport::joinUrl($appUrl, 'dashboard'),
-                'server_url' => MailTemplateSupport::serverUrl($appUrl, $uuidShort),
-            ]);
+            if ($user !== null) {
+                ServerCreated::send([
+                    'email' => $user['email'],
+                    'subject' => 'New server created on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_url' => $appUrl,
+                    'first_name' => $user['first_name'],
+                    'last_name' => $user['last_name'],
+                    'username' => $user['username'],
+                    'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
+                    'uuid' => $user['uuid'],
+                    'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
+                    'server_name' => $data['name'],
+                    'server_ip' => is_array($allocation) ? $allocation['ip'] . ':' . $allocation['port'] : '',
+                    'panel_url' => MailTemplateSupport::joinUrl($appUrl, 'dashboard'),
+                    'server_url' => MailTemplateSupport::serverUrl($appUrl, $uuidShort),
+                ]);
+            }
         } catch (\Throwable $e) {
             $logger->error('Server ' . $serverId . ' created, but the server created email could not be sent: ' . $e->getMessage());
         }
 
-        return ApiResponse::success(['server_id' => $serverId], 'Server created successfully', 201);
+        $created = [
+            'server_id' => $serverId,
+            'restore_backup_uuid' => $restoreBackup !== null ? (string) $restoreBackup['uuid'] : null,
+        ];
+        if ($placement !== null) {
+            $created['node_id'] = (int) $data['node_id'];
+            $created['allocation_id'] = (int) $data['allocation_id'];
+            $created['placement'] = $placement;
+        }
+
+        return ApiResponse::success($created, $restoreBackup !== null ? 'Server created; the backup is restored once the node has set it up' : 'Server created successfully', 201);
+    }
+
+    #[OA\Get(
+        path: '/api/admin/servers/placement/preview',
+        summary: 'Preview automatic node selection',
+        description: 'Shows which node (and allocation) a server with these limits would be placed on, with the ranking and the reason each other node was skipped. Nothing is created or reserved.',
+        tags: ['Admin - Servers'],
+        parameters: [
+            new OA\Parameter(name: 'memory', in: 'query', required: false, schema: new OA\Schema(type: 'integer'), description: 'Memory limit in MB (0 = unlimited)'),
+            new OA\Parameter(name: 'disk', in: 'query', required: false, schema: new OA\Schema(type: 'integer'), description: 'Disk limit in MB (0 = unlimited)'),
+            new OA\Parameter(name: 'location_id', in: 'query', required: false, schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'node_ids', in: 'query', required: false, schema: new OA\Schema(type: 'string'), description: 'Comma separated node IDs to consider'),
+            new OA\Parameter(name: 'mount_ids', in: 'query', required: false, schema: new OA\Schema(type: 'string'), description: 'Comma separated mount IDs the server will get'),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Chosen node, allocation and ranking (node is null when nothing fits)'),
+            new OA\Response(response: 400, description: 'Automatic node selection is turned off or a parameter is invalid'),
+        ]
+    )]
+    public function placementPreview(Request $request): Response
+    {
+        if (!NodePlacementService::isEnabled()) {
+            return ApiResponse::error('Automatic node selection is turned off in the panel settings', 'AUTO_NODE_DISABLED', 400);
+        }
+        $memory = $request->query->get('memory', 0);
+        $disk = $request->query->get('disk', 0);
+        if (!is_numeric($memory) || (int) $memory < 0 || !is_numeric($disk) || (int) $disk < 0) {
+            return ApiResponse::error('memory and disk must be non-negative integers', 'INVALID_DATA_TYPE', 400);
+        }
+        $locationId = $request->query->get('location_id');
+        if ($locationId !== null && $locationId !== '' && (!is_numeric($locationId) || (int) $locationId < 1)) {
+            return ApiResponse::error('location_id must be a positive integer', 'INVALID_DATA_TYPE', 400);
+        }
+        $nodeIds = self::parseIdList($request->query->get('node_ids'));
+        $mountIds = self::parseIdList($request->query->get('mount_ids'));
+        if ($nodeIds === null || $mountIds === null) {
+            return ApiResponse::error('node_ids and mount_ids must be comma separated positive integers', 'INVALID_DATA_TYPE', 400);
+        }
+
+        $allowedNodeIds = NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings');
+        if ($allowedNodeIds !== null) {
+            $nodeIds = $nodeIds === [] ? $allowedNodeIds : array_values(array_intersect($nodeIds, $allowedNodeIds));
+            if ($nodeIds === []) {
+                return ApiResponse::error('No eligible nodes are available in your visibility scope', 'NO_VISIBLE_NODES', 422);
+            }
+        }
+
+        $result = NodePlacementService::place(
+            (int) $memory,
+            (int) $disk,
+            is_numeric($locationId) ? (int) $locationId : null,
+            $nodeIds === [] ? null : $nodeIds,
+            $mountIds
+        );
+        if ($allowedNodeIds !== null) {
+            $allowedLookup = array_fill_keys($allowedNodeIds, true);
+            $result['ranked'] = array_values(array_filter($result['ranked'], static fn (array $row): bool => isset($allowedLookup[(int) $row['node_id']])));
+            $result['excluded'] = array_values(array_filter($result['excluded'], static fn (array $row): bool => isset($allowedLookup[(int) $row['node_id']])));
+        }
+
+        $allocation = null;
+        if ($result['node'] !== null) {
+            $picked = NodePlacementService::pickAllocation((int) $result['node']['node_id']);
+            $allocation = $picked === null ? null : ['id' => (int) $picked['id'], 'ip' => $picked['ip'], 'port' => (int) $picked['port']];
+        }
+
+        return ApiResponse::success([
+            'node' => $result['node'],
+            'allocation' => $allocation,
+            'ranked' => $result['ranked'],
+            'excluded' => $result['excluded'],
+        ], 'Placement preview');
     }
 
     #[OA\Patch(
@@ -1418,10 +1682,31 @@ class ServersController
         // Prevent updating primary keys
         unset($data['id'], $data['uuid'], $data['uuidShort']);
 
+        // System servers have no owner. Turning one into a user server needs an owner; turning a user
+        // server into a system server drops the owner and its subusers once the update is saved.
+        $wasSystemServer = Server::isSystem($server);
+        $willBeSystemServer = $wasSystemServer;
+        if (array_key_exists('is_system', $data)) {
+            $parsedSystem = filter_var($data['is_system'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($parsedSystem === null) {
+                return ApiResponse::error('is_system must be true or false', 'INVALID_DATA_TYPE', 400);
+            }
+            $willBeSystemServer = $parsedSystem;
+            unset($data['is_system']);
+        }
+        if ($willBeSystemServer) {
+            unset($data['owner_id']);
+        } elseif ($wasSystemServer && (!isset($data['owner_id']) || !is_numeric($data['owner_id']) || (int) $data['owner_id'] <= 0)) {
+            return ApiResponse::error('Choose an owner to turn this system server into a user server', 'OWNER_REQUIRED', 400);
+        }
+        if (empty($data) && $willBeSystemServer === $wasSystemServer) {
+            return ApiResponse::error('No data provided', 'NO_DATA_PROVIDED', 400);
+        }
+
         $mountIdsToSync = null;
         if (array_key_exists('mount_ids', $data)) {
             if (!is_array($data['mount_ids'])) {
-                return ApiResponse::error('mount_ids must be an array', 'INVALID_MOUNTS', 400);
+                return ApiResponse::error('mount_ids must contain only positive integers', 'INVALID_MOUNTS', 400);
             }
             $parsedMount = self::parseStrictPositiveIntegerIds($data['mount_ids'], 'mount_ids');
             if ($parsedMount instanceof Response) {
@@ -1451,6 +1736,38 @@ class ServersController
                     );
                 }
             }
+        }
+
+        // Bandwidth overrides: null or '' = panel default, 0 = unlimited / no speed limit.
+        $bandwidthFields = [
+            'bandwidth_limit_gb' => [ServerBandwidth::MAX_QUOTA_GB, 'INVALID_SERVER_BANDWIDTH_QUOTA', 'Traffic quota must be empty (panel default) or a whole number of GB from 0 to 10000000'],
+            'bandwidth_rate_limit_mbit' => [ServerBandwidth::MAX_MBIT, 'INVALID_SERVER_BANDWIDTH_RATE', 'Speed limit must be empty (panel default) or a whole number of Mbit/s from 0 to 100000'],
+            'bandwidth_rate_limit_in_mbit' => [ServerBandwidth::MAX_MBIT, 'INVALID_SERVER_BANDWIDTH_RATE', 'Download limit must be empty (same as the speed limit) or a whole number of Mbit/s from 0 to 100000'],
+            'bandwidth_rate_limit_out_mbit' => [ServerBandwidth::MAX_MBIT, 'INVALID_SERVER_BANDWIDTH_RATE', 'Upload limit must be empty (same as the speed limit) or a whole number of Mbit/s from 0 to 100000'],
+            'bandwidth_bonus_gb' => [ServerBandwidth::MAX_QUOTA_GB, 'INVALID_SERVER_BANDWIDTH_BONUS', 'Bonus traffic must be empty or a whole number of GB from 0 to 10000000'],
+        ];
+        foreach ($bandwidthFields as $bwField => [$bwMax, $bwCode, $bwMessage]) {
+            if (!array_key_exists($bwField, $data)) {
+                continue;
+            }
+            $parsedBw = ServerBandwidth::parseOverride($data[$bwField], $bwMax);
+            if (!$parsedBw['ok']) {
+                return ApiResponse::error($bwMessage, $bwCode, 400);
+            }
+            $data[$bwField] = $parsedBw['value'];
+        }
+        // A direction limit of 0 means the same as the shared speed limit, stored as NULL.
+        foreach (['bandwidth_rate_limit_in_mbit', 'bandwidth_rate_limit_out_mbit'] as $bwField) {
+            if (array_key_exists($bwField, $data) && $data[$bwField] === 0) {
+                $data[$bwField] = null;
+            }
+        }
+        // Bonus traffic is for the current quota period only and ends with it.
+        unset($data['bandwidth_bonus_period']);
+        if (array_key_exists('bandwidth_bonus_gb', $data)) {
+            $bonusGb = (int) ($data['bandwidth_bonus_gb'] ?? 0);
+            $data['bandwidth_bonus_gb'] = $bonusGb > 0 ? $bonusGb : null;
+            $data['bandwidth_bonus_period'] = $bonusGb > 0 ? ServerBandwidth::periodKey((string) ServerBandwidth::settings()['period']) : null;
         }
 
         // Prevent direct modification of node_id - use server transfer instead
@@ -1486,7 +1803,7 @@ class ServersController
         $oldDisk = (int) $server['disk'];
         $newDisk = isset($data['disk']) ? (int) $data['disk'] : $oldDisk;
         $grows = $newDisk === 0 ? $oldDisk !== 0 : ($oldDisk !== 0 && $newDisk > $oldDisk);
-        if ($newOwner !== (int) $server['owner_id'] || $grows) {
+        if (!$willBeSystemServer && ($newOwner !== (int) ($server['owner_id'] ?? 0) || $grows)) {
             $quotaError = DiskQuota::check($newOwner, $newDisk, $id);
             if ($quotaError !== null) {
                 return ApiResponse::error($quotaError['message'], $quotaError['code'], 422);
@@ -1610,9 +1927,11 @@ class ServersController
             $data['external_id'] = trim($data['external_id']);
             $externalHolder = Server::getServerByExternalId($data['external_id']);
             if ($externalHolder && (int) $externalHolder['id'] !== $id) {
-                return ApiResponse::error('Another server already uses this external_id', 'EXTERNAL_ID_IN_USE', 409, [
-                    'server_id' => (int) $externalHolder['id'],
-                ]);
+                $details = NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', (int) ($externalHolder['node_id'] ?? 0))
+                    ? ['server_id' => (int) $externalHolder['id']]
+                    : [];
+
+                return ApiResponse::error('Another server already uses this external_id', 'EXTERNAL_ID_IN_USE', 409, $details);
             }
         }
 
@@ -1634,7 +1953,7 @@ class ServersController
         }
 
         // Validate foreign key relationships if being updated
-        if (isset($data['owner_id']) && !User::getUserById($data['owner_id'])) {
+        if (isset($data['owner_id']) && !User::getUserById((int) $data['owner_id'])) {
             return ApiResponse::error('Invalid owner_id: User not found', 'INVALID_OWNER_ID', 400);
         }
         if (isset($data['node_id']) && !Node::getNodeById($data['node_id'])) {
@@ -1870,6 +2189,13 @@ class ServersController
             }
         }
 
+        if ($willBeSystemServer !== $wasSystemServer) {
+            $serverUpdateData['is_system'] = $willBeSystemServer ? 1 : 0;
+        }
+        if ($willBeSystemServer && !$wasSystemServer) {
+            $serverUpdateData['owner_id'] = null;
+        }
+
         $effectiveNodeId = (int) $server['node_id'];
         $effectiveSpellId = array_key_exists('spell_id', $serverUpdateData)
             ? (int) $serverUpdateData['spell_id']
@@ -1883,8 +2209,10 @@ class ServersController
 
         // Handle owner change: deauthorize old owner from Wings before updating
         // Note: server table stores owner_id (integer), not UUID, so we need to look up the User record
-        if (isset($data['owner_id']) && (int) $data['owner_id'] !== (int) $server['owner_id']) {
-            $oldOwner = User::getUserById($server['owner_id']);
+        $ownerChanging = (isset($data['owner_id']) && (int) $data['owner_id'] !== (int) ($server['owner_id'] ?? 0))
+            || ($willBeSystemServer && !$wasSystemServer);
+        if ($ownerChanging && $server['owner_id'] !== null) {
+            $oldOwner = User::getUserById((int) $server['owner_id']);
             if ($oldOwner && isset($oldOwner['uuid']) && !empty($oldOwner['uuid'])) {
                 $oldOwnerUuid = $oldOwner['uuid'];
 
@@ -2000,6 +2328,10 @@ class ServersController
             }
 
             $pdo->commit();
+            if ($ownerChanging) {
+                // The old owner picked the teams it was shared with; the new owner starts with none.
+                TeamAccess::unshareFromAllTeams('server', (int) $id, (string) ($server['name'] ?? ''), (int) ($request->attributes->get('user')['id'] ?? 0) ?: null);
+            }
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -2007,6 +2339,10 @@ class ServersController
             App::getInstance(true)->getLogger()->error('Server update transaction failed for ID ' . $id . ': ' . $e->getMessage());
 
             return ApiResponse::error('Failed to update server', 'SERVER_UPDATE_FAILED', 500);
+        }
+
+        if ($willBeSystemServer && !$wasSystemServer) {
+            $this->detachUsersFromSystemServer($server);
         }
 
         // Sync with Wings when build/configuration fields change (including resource limits).
@@ -2028,6 +2364,11 @@ class ServersController
             || isset($data['database_limit'])
             || isset($data['backup_limit'])
             || array_key_exists('backup_retention_mode', $data)
+            || array_key_exists('bandwidth_limit_gb', $data)
+            || array_key_exists('bandwidth_rate_limit_mbit', $data)
+            || array_key_exists('bandwidth_rate_limit_in_mbit', $data)
+            || array_key_exists('bandwidth_rate_limit_out_mbit', $data)
+            || array_key_exists('bandwidth_bonus_gb', $data)
             || $mountIdsToSync !== null
             || $spellChanged;
 
@@ -2144,6 +2485,13 @@ class ServersController
                 required: true,
                 schema: new OA\Schema(type: 'integer')
             ),
+            new OA\Parameter(
+                name: 'keep_backups',
+                in: 'query',
+                description: 'Keep the server\'s finished backups so a new server can be created from them',
+                required: false,
+                schema: new OA\Schema(type: 'boolean')
+            ),
         ],
         responses: [
             new OA\Response(
@@ -2175,6 +2523,18 @@ class ServersController
             return ApiResponse::error('Remove managed proxies before deleting this server', 'REVERSE_PROXY_EDGE_ALLOCATION_IN_USE', 409);
         }
 
+        // keep_backups=1 keeps the server's finished backups so a new server can be created from them.
+        // Decided before anything is removed: when the node cannot be asked, nothing is deleted.
+        $keepBackups = filter_var($request->query->get('keep_backups', false), FILTER_VALIDATE_BOOLEAN);
+        $keepPlan = null;
+        if ($keepBackups) {
+            try {
+                $keepPlan = \App\Services\Backup\ServerFromBackupService::planKeepOnDelete($server, Node::getNodeById((int) $server['node_id']));
+            } catch (\App\Services\Backup\ServerFromBackupException $e) {
+                return ApiResponse::error($e->getMessage(), $e->errorCode(), $e->status());
+            }
+        }
+
         (new SubdomainCleanupService())->cleanupServerSubdomains((int) $server['id']);
 
         // Unclaim all allocations (primary + additional) before deleting the server
@@ -2201,7 +2561,14 @@ class ServersController
         }
         $user = User::getUserById($server['owner_id']);
 
-        $deleted = Server::hardDeleteServer($id);
+        $keptBackups = 0;
+        $nodeKeepsBackups = $keepPlan !== null && $keepPlan['node_keeps'];
+        // The backups are kept in the same transaction that deletes the server row.
+        $deleted = Server::hardDeleteServer($id, $keepPlan === null ? null : static function (\PDO $pdo) use ($server, $keepPlan, &$keptBackups): bool {
+            $keptBackups = \App\Services\Backup\ServerFromBackupService::applyKeepOnDelete($server, $keepPlan, $pdo);
+
+            return true;
+        });
         if (!$deleted) {
             return ApiResponse::error('Failed to delete server', 'FAILED_TO_DELETE_SERVER', 500);
         }
@@ -2222,7 +2589,7 @@ class ServersController
                 WingsUrlHelper::isBehindProxy($nodeInfo)
             );
 
-            $response = $wings->getServer()->deleteServer($server['uuid']);
+            $response = $wings->getServer()->deleteServer($server['uuid'], $keepBackups && $nodeKeepsBackups);
             if (!$response->isSuccessful()) {
                 $error = $response->getError();
                 if ($response->getStatusCode() === 400) {
@@ -2269,25 +2636,29 @@ class ServersController
         ]);
 
         try {
-            ServerDeleted::send([
-                'email' => $user['email'],
-                'subject' => 'Server deleted on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
-                'first_name' => $user['first_name'],
-                'last_name' => $user['last_name'],
-                'username' => $user['username'],
-                'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
-                'uuid' => $user['uuid'],
-                'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
-                'server_name' => $server['name'],
-                'deletion_time' => date('Y-m-d H:i:s'),
-            ]);
+            if ($user !== null) {
+                ServerDeleted::send([
+                    'email' => $user['email'],
+                    'subject' => 'Server deleted on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
+                    'first_name' => $user['first_name'],
+                    'last_name' => $user['last_name'],
+                    'username' => $user['username'],
+                    'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
+                    'uuid' => $user['uuid'],
+                    'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
+                    'server_name' => $server['name'],
+                    'deletion_time' => date('Y-m-d H:i:s'),
+                ]);
+            }
         } catch (\Exception $e) {
             App::getInstance(true)->getLogger()->error('Failed to send server deleted email: ' . $e->getMessage());
         }
 
-        return ApiResponse::success([], 'Server deleted successfully', 200);
+        return ApiResponse::success([
+            'kept_backups' => $keptBackups,
+        ], 'Server deleted successfully', 200);
     }
 
     #[OA\Delete(
@@ -2400,20 +2771,22 @@ class ServersController
         ]);
 
         try {
-            ServerDeleted::send([
-                'email' => $user['email'],
-                'subject' => 'Server deleted on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
-                'first_name' => $user['first_name'],
-                'last_name' => $user['last_name'],
-                'username' => $user['username'],
-                'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
-                'uuid' => $user['uuid'],
-                'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
-                'server_name' => $server['name'],
-                'deletion_time' => date('Y-m-d H:i:s'),
-            ]);
+            if ($user !== null) {
+                ServerDeleted::send([
+                    'email' => $user['email'],
+                    'subject' => 'Server deleted on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_url' => $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems'),
+                    'first_name' => $user['first_name'],
+                    'last_name' => $user['last_name'],
+                    'username' => $user['username'],
+                    'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
+                    'uuid' => $user['uuid'],
+                    'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
+                    'server_name' => $server['name'],
+                    'deletion_time' => date('Y-m-d H:i:s'),
+                ]);
+            }
         } catch (\Exception $e) {
             App::getInstance(true)->getLogger()->error('Failed to send server deleted email: ' . $e->getMessage());
         }
@@ -2453,6 +2826,11 @@ class ServersController
     public function getByOwner(Request $request, int $ownerId): Response
     {
         $servers = Server::getServersByOwnerId($ownerId);
+        $allowedNodeIds = NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings');
+        if ($allowedNodeIds !== null) {
+            $allowedLookup = array_fill_keys($allowedNodeIds, true);
+            $servers = array_values(array_filter($servers, static fn (array $server): bool => isset($allowedLookup[(int) ($server['node_id'] ?? 0)])));
+        }
 
         return ApiResponse::success(['servers' => $servers], 'Servers fetched successfully', 200);
     }
@@ -2488,6 +2866,9 @@ class ServersController
     )]
     public function getByNode(Request $request, int $nodeId): Response
     {
+        if (!NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', $nodeId)) {
+            return ApiResponse::error('Node not found', 'NODE_NOT_FOUND', 404);
+        }
         $servers = Server::getServersByNodeId($nodeId);
 
         return ApiResponse::success(['servers' => $servers], 'Servers fetched successfully', 200);
@@ -2525,6 +2906,11 @@ class ServersController
     public function getByRealm(Request $request, int $realmId): Response
     {
         $servers = Server::getServersByRealmId($realmId);
+        $allowedNodeIds = NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings');
+        if ($allowedNodeIds !== null) {
+            $allowedLookup = array_fill_keys($allowedNodeIds, true);
+            $servers = array_values(array_filter($servers, static fn (array $server): bool => isset($allowedLookup[(int) ($server['node_id'] ?? 0)])));
+        }
 
         return ApiResponse::success(['servers' => $servers], 'Servers fetched successfully', 200);
     }
@@ -2561,6 +2947,11 @@ class ServersController
     public function getBySpell(Request $request, int $spellId): Response
     {
         $servers = Server::getServersBySpellId($spellId);
+        $allowedNodeIds = NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings');
+        if ($allowedNodeIds !== null) {
+            $allowedLookup = array_fill_keys($allowedNodeIds, true);
+            $servers = array_values(array_filter($servers, static fn (array $server): bool => isset($allowedLookup[(int) ($server['node_id'] ?? 0)])));
+        }
 
         return ApiResponse::success(['servers' => $servers], 'Servers fetched successfully', 200);
     }
@@ -2598,7 +2989,7 @@ class ServersController
     public function getWithRelations(Request $request, int $id): Response
     {
         $server = Server::getServerWithRelations($id);
-        if (!$server) {
+        if (!$server || !NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', (int) ($server['node_id'] ?? 0))) {
             return ApiResponse::error('Server not found', 'SERVER_NOT_FOUND', 404);
         }
 
@@ -2627,6 +3018,11 @@ class ServersController
     public function getAllWithRelations(Request $request): Response
     {
         $servers = Server::getAllServersWithRelations();
+        $allowedNodeIds = NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings');
+        if ($allowedNodeIds !== null) {
+            $allowedLookup = array_fill_keys($allowedNodeIds, true);
+            $servers = array_values(array_filter($servers, static fn (array $server): bool => isset($allowedLookup[(int) ($server['node_id'] ?? 0)])));
+        }
 
         return ApiResponse::success(['servers' => $servers], 'Servers with relations fetched successfully', 200);
     }
@@ -2763,21 +3159,23 @@ class ServersController
 
         try {
             $appUrl = $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems');
-            ServerBanned::send([
-                'email' => $user['email'],
-                'subject' => 'Server suspended on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_url' => $appUrl,
-                'first_name' => $user['first_name'],
-                'last_name' => $user['last_name'],
-                'username' => $user['username'],
-                'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
-                'uuid' => $user['uuid'],
-                'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
-                'server_name' => $server['name'],
-                'suspension_reason' => $parsed['reason'],
-                'server_url' => MailTemplateSupport::serverUrl($appUrl, (string) ($server['uuidShort'] ?? '')),
-            ]);
+            if ($user !== null) {
+                ServerBanned::send([
+                    'email' => $user['email'],
+                    'subject' => 'Server suspended on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_url' => $appUrl,
+                    'first_name' => $user['first_name'],
+                    'last_name' => $user['last_name'],
+                    'username' => $user['username'],
+                    'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
+                    'uuid' => $user['uuid'],
+                    'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
+                    'server_name' => $server['name'],
+                    'suspension_reason' => $parsed['reason'],
+                    'server_url' => MailTemplateSupport::serverUrl($appUrl, (string) ($server['uuidShort'] ?? '')),
+                ]);
+            }
         } catch (\Exception $e) {
             App::getInstance(true)->getLogger()->error('Failed to send server suspended email: ' . $e->getMessage());
         }
@@ -2861,6 +3259,10 @@ class ServersController
         $sendEmail = array_key_exists('send_email', $data) ? (bool) $data['send_email'] : true;
         $isDismissible = array_key_exists('is_dismissible', $data) ? (bool) $data['is_dismissible'] : true;
         $isSticky = array_key_exists('is_sticky', $data) ? (bool) $data['is_sticky'] : false;
+
+        if (Server::isSystem($server)) {
+            return ApiResponse::error('System servers have no owner to warn', 'SYSTEM_SERVER_NO_OWNER', 422);
+        }
 
         $currentUser = $request->attributes->get('user');
         $result = WarningService::send([
@@ -2973,23 +3375,25 @@ class ServersController
         try {
             $appUrl = $config->getSetting(ConfigInterface::APP_URL, 'https://featherpanel.mythical.systems');
             $restoredAt = date('Y-m-d H:i');
-            ServerUnbanned::send([
-                'email' => $user['email'],
-                'subject' => 'Server unsuspended on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
-                'app_url' => $appUrl,
-                'first_name' => $user['first_name'],
-                'last_name' => $user['last_name'],
-                'username' => $user['username'],
-                'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
-                'uuid' => $user['uuid'],
-                'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
-                'server_name' => $server['name'],
-                'unsuspend_time' => $restoredAt,
-                'unsuspension_time' => $restoredAt,
-                'server_url' => MailTemplateSupport::serverUrl($appUrl, (string) ($server['uuidShort'] ?? '')),
-                'panel_url' => MailTemplateSupport::joinUrl($appUrl, 'dashboard'),
-            ]);
+            if ($user !== null) {
+                ServerUnbanned::send([
+                    'email' => $user['email'],
+                    'subject' => 'Server unsuspended on ' . $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_name' => $config->getSetting(ConfigInterface::APP_NAME, 'FeatherPanel'),
+                    'app_url' => $appUrl,
+                    'first_name' => $user['first_name'],
+                    'last_name' => $user['last_name'],
+                    'username' => $user['username'],
+                    'app_support_url' => $config->getSetting(ConfigInterface::APP_SUPPORT_URL, 'https://discord.mythical.systems'),
+                    'uuid' => $user['uuid'],
+                    'enabled' => $config->getSetting(ConfigInterface::SMTP_ENABLED, 'false'),
+                    'server_name' => $server['name'],
+                    'unsuspend_time' => $restoredAt,
+                    'unsuspension_time' => $restoredAt,
+                    'server_url' => MailTemplateSupport::serverUrl($appUrl, (string) ($server['uuidShort'] ?? '')),
+                    'panel_url' => MailTemplateSupport::joinUrl($appUrl, 'dashboard'),
+                ]);
+            }
         } catch (\Exception $e) {
             App::getInstance(true)->getLogger()->error('Failed to send server suspended email: ' . $e->getMessage());
         }
@@ -3451,6 +3855,173 @@ class ServersController
         }
     }
 
+    /**
+     * Fill in node_id and allocation_id for an "auto" request. Takes the placement lock so two creates
+     * cannot pick the same slot; the lock is released after the allocation is claimed (or when the
+     * request ends early, since the lock object releases itself).
+     *
+     * @param array<string, mixed> $data request body, updated in place
+     * @param array<string, mixed>|null $placement filled with a summary of what was chosen
+     */
+    private function resolveAutoPlacement(Request $request, array &$data, bool $nodeIsAuto, bool $allocationIsAuto, ?array &$placement, ?\App\Services\Placement\PlacementLock &$lock): ?Response
+    {
+        foreach (['memory', 'disk'] as $field) {
+            if (!isset($data[$field]) || !is_numeric($data[$field]) || (int) $data[$field] < 0) {
+                return ApiResponse::error(ucfirst($field) . ' must be a non-negative integer (0 for unlimited)', 'INVALID_DATA_TYPE', 400);
+            }
+        }
+        if (isset($data['external_id']) && (is_string($data['external_id']) || is_int($data['external_id'])) && trim((string) $data['external_id']) !== '') {
+            // A billing system retry gets its answer before any node is probed.
+            $existing = Server::getServerByExternalId(trim((string) $data['external_id']));
+            if ($existing) {
+                if (!NodeVisibilityService::canViewNode($request->attributes->get('user'), 'wings', (int) ($existing['node_id'] ?? 0))) {
+                    return ApiResponse::error('External ID is already in use', 'EXTERNAL_ID_IN_USE', 409);
+                }
+
+                return ApiResponse::error('A server with this external_id already exists', 'EXTERNAL_ID_IN_USE', 409, [
+                    'server_id' => (int) $existing['id'],
+                ]);
+            }
+        }
+
+        $lock = NodePlacementService::acquireLock();
+        if ($lock === null) {
+            return ApiResponse::error('Another server is being placed right now, please try again', 'PLACEMENT_BUSY', 503);
+        }
+
+        if ($nodeIsAuto && $allocationIsAuto) {
+            $locationId = isset($data['location_id']) && is_numeric($data['location_id']) && (int) $data['location_id'] > 0 ? (int) $data['location_id'] : null;
+            $nodeIds = self::parseIdList($data['node_ids'] ?? null);
+            $mountIds = isset($data['mount_ids']) && is_array($data['mount_ids']) ? self::parseIdList($data['mount_ids']) : [];
+            if ($nodeIds === null) {
+                return ApiResponse::error('node_ids must contain only positive integers', 'INVALID_DATA_TYPE', 400);
+            }
+            if ($mountIds === null) {
+                return ApiResponse::error('mount_ids must contain only positive integers', 'INVALID_MOUNTS', 400);
+            }
+            $result = NodePlacementService::place((int) $data['memory'], (int) $data['disk'], $locationId, $nodeIds === [] ? null : $nodeIds, $mountIds);
+            $visibleNodeIds = NodeVisibilityService::getEffectiveAllowedNodeIds($request->attributes->get('user'), 'wings');
+            if ($visibleNodeIds !== null) {
+                $visibleLookup = array_fill_keys($visibleNodeIds, true);
+                $result['ranked'] = array_values(array_filter($result['ranked'], static fn (array $row): bool => isset($visibleLookup[(int) $row['node_id']])));
+                $result['excluded'] = array_values(array_filter($result['excluded'], static fn (array $row): bool => isset($visibleLookup[(int) $row['node_id']])));
+            }
+            if ($result['node'] === null) {
+                return ApiResponse::error('No node can take this server right now', 'NO_NODE_AVAILABLE', 422, ['excluded' => $result['excluded']]);
+            }
+            $data['node_id'] = (int) $result['node']['node_id'];
+            $chosen = $result['node'];
+        } else {
+            $chosen = null;
+            if (!$nodeIsAuto && (!isset($data['node_id']) || !is_numeric($data['node_id']) || (int) $data['node_id'] <= 0)) {
+                return ApiResponse::error('Node id must be a positive integer', 'INVALID_DATA_TYPE', 400);
+            }
+        }
+
+        if ($allocationIsAuto) {
+            $allocation = NodePlacementService::pickAllocation((int) $data['node_id']);
+            if ($allocation === null) {
+                return ApiResponse::error('The node has no free allocation', 'NO_FREE_ALLOCATION', 422);
+            }
+            $data['allocation_id'] = (int) $allocation['id'];
+        } else {
+            // The caller named an allocation. With an automatic node, that allocation decides the node.
+            if (!is_numeric($data['allocation_id'] ?? null) || (int) $data['allocation_id'] <= 0) {
+                return ApiResponse::error('Allocation id must be a positive integer', 'INVALID_DATA_TYPE', 400);
+            }
+            $allocation = Allocation::getAllocationById((int) $data['allocation_id']);
+            if (!$allocation) {
+                return ApiResponse::error('Invalid allocation_id: Allocation not found', 'INVALID_ALLOCATION_ID', 400);
+            }
+            if ($nodeIsAuto) {
+                $data['node_id'] = (int) $allocation['node_id'];
+            }
+        }
+        $placement = [
+            'mode' => $nodeIsAuto ? 'auto' : 'allocation',
+            'node' => $chosen,
+            'allocation' => ['id' => (int) $allocation['id'], 'ip' => $allocation['ip'], 'port' => (int) $allocation['port']],
+        ];
+
+        return null;
+    }
+
+    /**
+     * A list of positive integers, as an array or a comma separated string. Empty or null is an empty
+     * list; any invalid entry makes the whole list invalid (null) so a typo never widens a node pool.
+     *
+     * @return int[]|null
+     */
+    /**
+     * A server that became a system server keeps no user access: subusers and open invite links are
+     * removed and their Wings sessions are revoked (the previous owner is handled by the owner change).
+     */
+    private function detachUsersFromSystemServer(array $server): void
+    {
+        $serverId = (int) $server['id'];
+        $userUuids = [];
+        foreach (\App\Chat\Subuser::getSubusersByServerId($serverId) as $subuser) {
+            $subuserUser = User::getUserById((int) ($subuser['user_id'] ?? 0));
+            if ($subuserUser !== null && !empty($subuserUser['uuid'])) {
+                $userUuids[] = (string) $subuserUser['uuid'];
+            }
+        }
+        \App\Chat\Subuser::deleteSubusersByServerId($serverId);
+        \App\Chat\SubuserInvite::deleteForServer($serverId);
+
+        if ($userUuids === []) {
+            return;
+        }
+        $nodeInfo = Node::getNodeById((int) $server['node_id']);
+        if (!$nodeInfo) {
+            return;
+        }
+        try {
+            $wings = new Wings(
+                $nodeInfo['fqdn'],
+                $nodeInfo['daemonListen'],
+                $nodeInfo['scheme'],
+                $nodeInfo['daemon_token'],
+                30,
+                WingsUrlHelper::isBehindProxy($nodeInfo)
+            );
+            foreach ($userUuids as $userUuid) {
+                $response = $wings->getServer()->deAuthUser($userUuid, (string) $server['uuid']);
+                if (!$response->isSuccessful()) {
+                    App::getInstance(true)->getLogger()->warning('Failed to revoke Wings access of a subuser when server ' . $serverId . ' became a system server: ' . $response->getError());
+                }
+            }
+        } catch (\Throwable $e) {
+            App::getInstance(true)->getLogger()->warning('Could not revoke Wings access of subusers when server ' . $serverId . ' became a system server: ' . $e->getMessage());
+        }
+    }
+
+    private static function parseIdList(mixed $raw): ?array
+    {
+        if ($raw === null || $raw === '') {
+            return [];
+        }
+        $parts = is_string($raw) ? explode(',', $raw) : (is_array($raw) ? $raw : null);
+        if ($parts === null) {
+            return null;
+        }
+        $ids = [];
+        foreach ($parts as $part) {
+            if (is_string($part)) {
+                $part = trim($part);
+                if ($part === '' && is_string($raw)) {
+                    continue;
+                }
+            }
+            if (is_int($part) ? $part < 1 : (!is_string($part) || !ctype_digit($part) || (int) $part < 1)) {
+                return null;
+            }
+            $ids[] = (int) $part;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
     private function syncServerConfiguration(array $server): ?Response
     {
         $node = Node::getNodeById((int) $server['node_id']);
@@ -3500,6 +4071,12 @@ class ServersController
 
             App::getInstance(true)->getLogger()->info('Cleaning up ' . count($databases) . ' databases for server ID: ' . $serverId);
 
+            // FeatherNest instances are removed on their node (with a sweep per node).
+            $server = Server::getServerById($serverId);
+            if ($server) {
+                FeatherNestInstances::cleanupServer($server);
+            }
+
             foreach ($databases as $database) {
                 try {
                     // Get database host info
@@ -3510,7 +4087,9 @@ class ServersController
                     }
 
                     // Delete database and user from the database host
-                    $this->deleteDatabaseFromHost($databaseHost, $database['database'], $database['username']);
+                    if (!FeatherNestInstances::isNestRow($database)) {
+                        $this->deleteDatabaseFromHost($databaseHost, $database['database'], $database['username']);
+                    }
 
                     // Delete server database record
                     if (!ServerDatabase::deleteServerDatabase($database['id'])) {

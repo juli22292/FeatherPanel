@@ -47,6 +47,7 @@ class WebSpace
         'waf_deny_ips',
         'waf_deny_paths',
         'waf_settings',
+        'performance_settings',
         'database_limit',
         'mailbox_limit',
         'domains',
@@ -303,6 +304,7 @@ class WebSpace
         ?string $search = null,
         ?int $webNodeId = null,
         ?int $ownerId = null,
+        ?array $allowedWebNodeIds = null,
     ): array {
         $page = max(1, $page);
         $limit = max(1, min(200, $limit));
@@ -329,6 +331,20 @@ class WebSpace
             $where[] = 'w.owner_id = :owner_id';
             $params['owner_id'] = $ownerId;
         }
+        if ($allowedWebNodeIds !== null) {
+            $allowedWebNodeIds = array_values(array_unique(array_filter(array_map('intval', $allowedWebNodeIds), static fn (int $id): bool => $id > 0)));
+            if ($allowedWebNodeIds === []) {
+                $where[] = '1=0';
+            } else {
+                $holders = [];
+                foreach ($allowedWebNodeIds as $index => $nodeId) {
+                    $key = 'allowed_web_node_' . $index;
+                    $holders[] = ':' . $key;
+                    $params[$key] = $nodeId;
+                }
+                $where[] = 'w.web_node_id IN (' . implode(',', $holders) . ')';
+            }
+        }
         if ($where !== []) {
             $sql .= ' WHERE ' . implode(' AND ', $where);
         }
@@ -346,7 +362,7 @@ class WebSpace
         return array_map([self::class, 'hydrate'], $rows);
     }
 
-    public static function countAll(?string $search = null, ?int $webNodeId = null, ?int $ownerId = null): int
+    public static function countAll(?string $search = null, ?int $webNodeId = null, ?int $ownerId = null, ?array $allowedWebNodeIds = null): int
     {
         $pdo = Database::getPdoConnection();
         $sql = 'SELECT COUNT(*) FROM ' . self::$table . ' w
@@ -366,6 +382,20 @@ class WebSpace
         if ($ownerId !== null && $ownerId > 0) {
             $where[] = 'w.owner_id = :owner_id';
             $params['owner_id'] = $ownerId;
+        }
+        if ($allowedWebNodeIds !== null) {
+            $allowedWebNodeIds = array_values(array_unique(array_filter(array_map('intval', $allowedWebNodeIds), static fn (int $id): bool => $id > 0)));
+            if ($allowedWebNodeIds === []) {
+                $where[] = '1=0';
+            } else {
+                $holders = [];
+                foreach ($allowedWebNodeIds as $index => $nodeId) {
+                    $key = 'allowed_web_node_' . $index;
+                    $holders[] = ':' . $key;
+                    $params[$key] = $nodeId;
+                }
+                $where[] = 'w.web_node_id IN (' . implode(',', $holders) . ')';
+            }
         }
         if ($where !== []) {
             $sql .= ' WHERE ' . implode(' AND ', $where);
@@ -496,7 +526,7 @@ class WebSpace
             return false;
         }
 
-        $allowed = ['name', 'description', 'domains', 'domain_routes', 'ssl', 'ssl_mode', 'disk', 'document_root', 'webplate_id', 'image', 'waf_enabled', 'waf_deny_ips', 'waf_deny_paths', 'waf_settings', 'cpu_limit', 'memory_limit', 'bandwidth_limit_gb', 'backend_host'];
+        $allowed = ['name', 'description', 'domains', 'domain_routes', 'ssl', 'ssl_mode', 'disk', 'document_root', 'webplate_id', 'image', 'waf_enabled', 'waf_deny_ips', 'waf_deny_paths', 'waf_settings', 'performance_settings', 'cpu_limit', 'memory_limit', 'bandwidth_limit_gb', 'backend_host'];
         $updates = [];
         $params = ['uuid' => $uuid];
 
@@ -625,6 +655,11 @@ class WebSpace
         if (array_key_exists('waf_settings', $fields)) {
             $updates[] = 'waf_settings = :waf_settings';
             $params['waf_settings'] = json_encode(is_array($fields['waf_settings']) ? $fields['waf_settings'] : [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+        }
+
+        if (array_key_exists('performance_settings', $fields)) {
+            $updates[] = 'performance_settings = :performance_settings';
+            $params['performance_settings'] = json_encode(is_array($fields['performance_settings']) ? $fields['performance_settings'] : [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
         }
 
         if (array_key_exists('cpu_limit', $fields) && is_numeric($fields['cpu_limit'])) {
@@ -792,6 +827,7 @@ class WebSpace
             'waf_deny_ips' => is_array($row['waf_deny_ips'] ?? null) ? array_values($row['waf_deny_ips']) : [],
             'waf_deny_paths' => is_array($row['waf_deny_paths'] ?? null) ? array_values($row['waf_deny_paths']) : [],
             'waf_settings' => self::daemonWafSettings($row),
+            'performance_settings' => \App\Helpers\WebSpacePerformanceSettings::normalize($row['performance_settings'] ?? null),
             'backend_port' => (int) ($row['backend_port'] ?? 0),
             'backend_host' => trim((string) ($row['backend_host'] ?? '')),
             'suspended' => strtolower(trim((string) ($row['status'] ?? ''))) === 'suspended',
@@ -864,6 +900,7 @@ class WebSpace
         $row['waf_deny_ips'] = self::decodeDenyIps($row['waf_deny_ips'] ?? null);
         $row['waf_deny_paths'] = self::decodeDenyPaths($row['waf_deny_paths'] ?? null);
         $row['waf_settings'] = self::decodeWafSettings($row['waf_settings'] ?? null);
+        $row['performance_settings'] = \App\Helpers\WebSpacePerformanceSettings::normalize($row['performance_settings'] ?? null);
         $row['cpu_limit'] = (float) ($row['cpu_limit'] ?? 0);
         $row['memory_limit'] = (int) ($row['memory_limit'] ?? 0);
         $row['bandwidth_used_bytes'] = (int) ($row['bandwidth_used_bytes'] ?? 0);
