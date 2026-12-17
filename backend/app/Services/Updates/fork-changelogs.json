@@ -1,4 +1,14 @@
 {
+  "1.5.7.9": {
+    "version": "1.5.7.9",
+    "published_at": "2026-12-17",
+    "channel": "stable",
+    "notes": {
+      "en": "- Fix the Wings update on a node failing with only a generic error. The panel gave up after 30 seconds while Wings was still downloading the new version; it now waits up to about five minutes. Wings is still updated from the official FeatherWings releases.\n- A failed Wings update now says why (for example API updates disabled in the Wings config, no GitHub access from the node, missing checksum) and what to change.\n- When the connection drops during the update, the panel checks the Wings version again for 90 seconds and reports whether the update went through.",
+      "de": "- Behoben: Das Wings-Update einer Node schlug nur mit einer allgemeinen Fehlermeldung fehl. Das Panel brach nach 30 Sekunden ab, während Wings die neue Version noch herunterlud; jetzt wartet es bis zu etwa fünf Minuten. Wings wird weiterhin aus den offiziellen FeatherWings-Releases aktualisiert.\n- Schlägt ein Wings-Update fehl, steht jetzt der Grund da (z. B. API-Updates in der Wings-Config deaktiviert, kein GitHub-Zugriff von der Node, fehlende Prüfsumme) und was zu ändern ist.\n- Bricht die Verbindung während des Updates ab, prüft das Panel 90 Sekunden lang erneut die Wings-Version und meldet, ob das Update geklappt hat."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.5.7.9"
+  },
   "1.5.7.8": {
     "version": "1.5.7.8",
     "published_at": "2026-12-17",
