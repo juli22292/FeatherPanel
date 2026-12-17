@@ -40,7 +40,7 @@ use App\Config\ConfigInterface;
 final class PanelLicense
 {
     /** Ed25519 public key (hex) that signs per-installation activation keys. */
-    public const PUBLIC_KEY = '';
+    public const PUBLIC_KEY = 'e048965ce50ee289a1dbed4b10eae34754eacb7e3b49f107518595d4737ab41e';
 
     /** SHA-256 of the shared 1.5.7.7 activation key. */
     private const LEGACY_KEY_HASH = '4cb682270822dee1ab9fbdea516c03c7b5700734f71afdad630c1016a8cb8df5';

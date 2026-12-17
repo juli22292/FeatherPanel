@@ -126,6 +126,9 @@ def cmd_sign_release(args) -> None:
     if not secret:
         sys.exit(f"The environment variable {args.key_env} is empty: add the RELEASE_SIGNING_KEY secret first.")
     seed = bytes.fromhex(secret)
+    if args.expect_public and ed25519.public_key(seed).hex() != args.expect_public.strip().lower():
+        sys.exit("RELEASE_SIGNING_KEY does not belong to the expected release public key. "
+                 "Copy the content of release.key into the secret again.")
     lines = []
     for name in sorted(args.files, key=lambda item: Path(item).name):
         digest = hashlib.sha256()
@@ -158,6 +161,7 @@ def main() -> None:
     release.add_argument("files", nargs="+")
     release.add_argument("--output", default=".")
     release.add_argument("--key-env", default="RELEASE_SIGNING_KEY")
+    release.add_argument("--expect-public", help="fail unless the key matches this public key (hex)")
     release.set_defaults(func=cmd_sign_release)
     args = parser.parse_args()
     args.func(args)

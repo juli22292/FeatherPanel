@@ -45,7 +45,7 @@ INSTALLED_VERSION_PATTERN = re.compile(r"define\('APP_VERSION',\s*'(v\d+\.\d+\.\
 # set, an update is installed only if that signature and every listed checksum
 # match, so a release cannot be swapped by someone who only controls GitHub
 # downloads. See deploy/signing/README.md.
-RELEASE_PUBLIC_KEY = ""
+RELEASE_PUBLIC_KEY = "65b7db6345ba616b74d3857d91dba64c6a93792e2586e9edfabe4588cbe2bb9b"
 MANIFEST_NAME = "SHA256SUMS"
 SIGNATURE_NAME = "SHA256SUMS.sig"
 MAX_MANIFEST_SIZE = 64 * 1024

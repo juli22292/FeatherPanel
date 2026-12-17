@@ -125,8 +125,11 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
+          # The secret must match the public key the host updater checks against.
+          expected="$(sed -n 's/^RELEASE_PUBLIC_KEY = "\([0-9a-f]\{64\}\)"$/\1/p' release-tooling/deploy/fork-updater/updater.py)"
+          test -n "$expected"
           python3 -I release-tooling/deploy/signing/fp-keys.py sign-release --output release-assets \
-            "FeatherPanel-${TAG}.tar.gz" release-assets/*.tar.gz
+            --expect-public "$expected" "FeatherPanel-${TAG}.tar.gz" release-assets/*.tar.gz
           cat release-assets/SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:

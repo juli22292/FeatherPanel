@@ -199,7 +199,8 @@ class ForkUpdaterTests(unittest.TestCase):
             downloads.append(io.BytesIO(contents))
         release = {"tag_name": tag, "draft": False, "prerelease": False, "assets": assets}
         responses = [io.BytesIO(json.dumps(release).encode()), *downloads]
-        with patch.object(updater.platform, "machine", return_value="x86_64"):
+        with patch.object(updater, "RELEASE_PUBLIC_KEY", ""), \
+                patch.object(updater.platform, "machine", return_value="x86_64"):
             with patch.object(updater.urllib.request, "urlopen", side_effect=responses):
                 with patch.object(updater, "run") as run:
                     self.instance.load_release_images(tag)
@@ -274,6 +275,9 @@ class ForkUpdaterTests(unittest.TestCase):
         self.assertTrue(updater.ed25519_verify(public, b"", signature))
         self.assertFalse(updater.ed25519_verify(public, b"x", signature))
         self.assertFalse(updater.ed25519_verify(public, b"", signature[:63] + bytes([signature[63] ^ 1])))
+
+    def test_release_public_key_is_configured(self):
+        self.assertRegex(updater.RELEASE_PUBLIC_KEY, r"^[0-9a-f]{64}$")
 
     def test_corrupted_release_download_fails_the_hash_check(self):
         with patch.object(updater.urllib.request, "urlopen", return_value=io.BytesIO(b"wrong")):

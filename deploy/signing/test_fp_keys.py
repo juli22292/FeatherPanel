@@ -67,6 +67,13 @@ class FpKeysTests(unittest.TestCase):
         signature = base64.b64decode((out / "SHA256SUMS.sig").read_text())
         self.assertTrue(ed25519.verify(ed25519.public_key(seed), manifest, signature))
 
+    def test_sign_release_refuses_a_key_for_another_public_key(self):
+        env = dict(os.environ, RELEASE_SIGNING_KEY=bytes(range(32)).hex())
+        with self.assertRaises(subprocess.CalledProcessError):
+            run("sign-release", "--output", self.temp.name, "--expect-public", "00" * 32, __file__, env=env)
+        run("sign-release", "--output", self.temp.name, "--expect-public",
+            ed25519.public_key(bytes(range(32))).hex(), __file__, env=env)
+
     def test_sign_release_fails_without_the_secret(self):
         env = {k: v for k, v in os.environ.items() if k != "RELEASE_SIGNING_KEY"}
         with self.assertRaises(subprocess.CalledProcessError):
