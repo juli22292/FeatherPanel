@@ -182,11 +182,11 @@ final class VmBackupReconciler
         $filenames = [];
         foreach ($lines as $line) {
             $text = is_array($line) ? ($line['t'] ?? '') : $line;
-            if (!is_string($text) || !preg_match('/\bcreating vzdump archive\s+[\x27\x22]([^\x27\x22\r\n]+)[\x27\x22]/i', $text, $match)) {
+            if (!is_string($text) || !preg_match('/\bcreating (?:vzdump )?archive\s+[\x27\x22]([^\x27\x22\r\n]+)[\x27\x22]/i', $text, $match)) {
                 continue;
             }
             $name = basename($match[1]);
-            if (preg_match('/^vzdump-(?:qemu|lxc)-' . $vmid . '-[0-9_:-]+\.(?:tar|vma)(?:\.(?:gz|lzo|zst))?$/D', $name)) {
+            if (preg_match('/^vzdump-(?:qemu|lxc)-' . $vmid . '-[A-Za-z0-9_:.-]+\.(?:tar|vma)(?:\.(?:gz|lzo|zst))?$/D', $name)) {
                 $filenames[$name] = true;
             }
         }

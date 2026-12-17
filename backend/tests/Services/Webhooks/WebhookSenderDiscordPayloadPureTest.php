@@ -18,6 +18,7 @@
 namespace App\Tests\Services\Webhooks;
 
 use PHPUnit\Framework\TestCase;
+use App\Config\ConfigInterface;
 use App\Services\Webhooks\WebhookSender;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -105,7 +106,8 @@ class WebhookSenderDiscordPayloadPureTest extends TestCase
         $this->assertContains('By', $names);
         $this->assertContains('Reason', $names);
         $this->assertSame('2026-06-01T12:00:00Z', $out['embeds'][0]['timestamp']);
-        $this->assertSame('FeatherPanel', $out['username']);
+        // The fork's panel is named ServerPanel by default.
+        $this->assertSame(ConfigInterface::PANEL_BRAND, $out['username']);
         $this->assertStringContainsString('webhooks', $out['embeds'][0]['footer']['text']);
     }
 

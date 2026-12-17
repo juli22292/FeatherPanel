@@ -29,7 +29,7 @@ class WebSpaceContextBuilderTest extends TestCase
     {
         $prompt = WebSpaceContextBuilder::loadSystemPrompt();
         $this->assertNotSame('', $prompt);
-        $this->assertStringContainsString('FeatherPanel WebSpace AI', $prompt);
+        $this->assertStringContainsString('{{assistant_name}}', $prompt);
         $this->assertStringContainsString('DNS', $prompt);
     }
 

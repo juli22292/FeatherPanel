@@ -18,6 +18,7 @@
 namespace App\Tests\Services\Chatbot\Providers;
 
 use PHPUnit\Framework\TestCase;
+use App\Config\ConfigInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use App\Services\Chatbot\Providers\BasicProvider;
 
@@ -54,7 +55,7 @@ final class BasicProviderTest extends TestCase
         $this->assertArrayHasKey('response', $result);
         $this->assertArrayHasKey('model', $result);
         $this->assertArrayHasKey('usage', $result);
-        $this->assertSame('FeatherPanel AI', $result['model']);
+        $this->assertSame(ConfigInterface::PANEL_BRAND . ' AI', $result['model']);
         $this->assertStringContainsStringIgnoringCase($needle, $result['response']);
         $this->assertArrayHasKey('total_tokens', $result['usage']);
     }

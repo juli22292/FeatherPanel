@@ -29,7 +29,7 @@ class VdsContextBuilderTest extends TestCase
     {
         $prompt = VdsContextBuilder::loadSystemPrompt();
         $this->assertNotSame('', $prompt);
-        $this->assertStringContainsString('FeatherPanel VDS AI', $prompt);
+        $this->assertStringContainsString('{{assistant_name}}', $prompt);
         $this->assertStringContainsString('Proxmox', $prompt);
     }
 

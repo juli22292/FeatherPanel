@@ -30,7 +30,7 @@ final class ContextBuilderSystemPromptTest extends TestCase
     {
         $prompt = ContextBuilder::loadSystemPrompt();
         $this->assertNotSame('', trim($prompt));
-        $this->assertStringContainsStringIgnoringCase('FeatherPanel', $prompt);
+        $this->assertStringContainsString('{{panel_name}}', $prompt);
         $file = dirname(__DIR__, 3) . '/app/Services/Chatbot/system-prompt.txt';
         $this->assertFileExists($file);
         $this->assertSame(trim((string) file_get_contents($file)), $prompt);

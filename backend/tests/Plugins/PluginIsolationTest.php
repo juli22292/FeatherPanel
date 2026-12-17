@@ -510,7 +510,9 @@ PHP);
         $this->assertFalse(PluginIsolation::shouldSkip($plugin));
         $health = PluginHealth::readState($plugin);
         $this->assertSame(0, $health['failureCount']);
-        $this->assertSame('PHP syntax check failed', $health['lastError']['message']);
+        // Since 1.6.0 the current error is cleared, while the log history keeps the old failure.
+        $this->assertNull($health['lastError']);
+        $this->assertSame('PHP syntax check failed', end($health['errors'])['message']);
     }
 
     public function testEnablingPluginReportsEntryClassParseFailure(): void
@@ -558,7 +560,8 @@ PHP);
         $this->assertFalse(PluginIsolation::isAutoDisabled($plugin));
         $this->assertNotContains($plugin, PluginIsolation::recoverFalseLintFailures());
         $this->assertFalse(PluginState::isEnabled($plugin));
-        $this->assertSame('PHP syntax check failed', PluginHealth::readState($plugin)['lastError']['message']);
+        $errors = PluginHealth::readState($plugin)['errors'];
+        $this->assertSame('PHP syntax check failed', end($errors)['message']);
     }
 
     public function testRecoveryIgnoresHelperScriptsThatCallExit(): void
