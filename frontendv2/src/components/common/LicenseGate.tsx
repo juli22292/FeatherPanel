@@ -22,7 +22,7 @@ import { useSettings } from '@/contexts/SettingsContext';
 import { useSession } from '@/contexts/SessionContext';
 import { useTranslation } from '@/contexts/TranslationContext';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input } from '@/components/featherui/Input';
 import { getApiErrorMessage } from '@/lib/api-errors';
 import Permissions from '@/lib/permissions';
 import type { LicenseStatus } from '@/types/license';
