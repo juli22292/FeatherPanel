@@ -183,11 +183,12 @@ export const getServerBootData = cache(
         const [frontendPrimary, frontendSelected, backendPrimary, backendLang] = await Promise.all([
             loadFrontendLocale(PRIMARY_LOCALE),
             locale !== PRIMARY_LOCALE
-                ? loadFrontendLocale(locale).then(async (c) =>
-                      c ??
-                      (baseLanguage !== locale && baseLanguage !== PRIMARY_LOCALE
-                          ? await loadFrontendLocale(baseLanguage)
-                          : null),
+                ? loadFrontendLocale(locale).then(
+                      async (c) =>
+                          c ??
+                          (baseLanguage !== locale && baseLanguage !== PRIMARY_LOCALE
+                              ? await loadFrontendLocale(baseLanguage)
+                              : null),
                   )
                 : Promise.resolve(null),
             loadBackendTranslations(PRIMARY_LOCALE),

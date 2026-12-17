@@ -318,25 +318,25 @@ export default function VdsSubusersPage() {
                                     )}
                                 </div>
                                 {canManage && (
-                                <div className='ml-auto flex shrink-0 items-center gap-1'>
-                                    <Button variant='outline' size='sm' onClick={() => openPermissions(sub)}>
-                                        <Shield className='mr-1.5 h-3.5 w-3.5' />
-                                        {t('ui.vds.users.permissions')}
-                                    </Button>
-                                    <Button
-                                        aria-label={t('common.delete')}
-                                        title={t('common.delete')}
-                                        variant='ghost'
-                                        size='icon'
-                                        onClick={() => {
-                                            setSelectedSubuser(sub);
-                                            setIsDeleteOpen(true);
-                                        }}
-                                        className='hover:bg-destructive/10 hover:text-destructive h-8 w-8'
-                                    >
-                                        <Trash2 className='h-4 w-4' />
-                                    </Button>
-                                </div>
+                                    <div className='ml-auto flex shrink-0 items-center gap-1'>
+                                        <Button variant='outline' size='sm' onClick={() => openPermissions(sub)}>
+                                            <Shield className='mr-1.5 h-3.5 w-3.5' />
+                                            {t('ui.vds.users.permissions')}
+                                        </Button>
+                                        <Button
+                                            aria-label={t('common.delete')}
+                                            title={t('common.delete')}
+                                            variant='ghost'
+                                            size='icon'
+                                            onClick={() => {
+                                                setSelectedSubuser(sub);
+                                                setIsDeleteOpen(true);
+                                            }}
+                                            className='hover:bg-destructive/10 hover:text-destructive h-8 w-8'
+                                        >
+                                            <Trash2 className='h-4 w-4' />
+                                        </Button>
+                                    </div>
                                 )}
                             </div>
                         );

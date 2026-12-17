@@ -490,7 +490,13 @@ export default function ServerAllocationsPage() {
                                     <button
                                         type='button'
                                         onClick={() =>
-                                            handleCopy(maskEndpoint(getAllocationDisplayHost(allocation), allocation.port, false))
+                                            handleCopy(
+                                                maskEndpoint(
+                                                    getAllocationDisplayHost(allocation),
+                                                    allocation.port,
+                                                    false,
+                                                ),
+                                            )
                                         }
                                         title={t('common.copy')}
                                         aria-label={t('common.copy')}
@@ -684,7 +690,13 @@ export default function ServerAllocationsPage() {
                                                 </div>
                                                 <div className='flex flex-col'>
                                                     <span className='font-mono text-sm font-semibold tracking-tight'>
-                                                        <Sensitive>{maskEndpoint(getAllocationDisplayHost(item), item.port, false)}</Sensitive>
+                                                        <Sensitive>
+                                                            {maskEndpoint(
+                                                                getAllocationDisplayHost(item),
+                                                                item.port,
+                                                                false,
+                                                            )}
+                                                        </Sensitive>
                                                     </span>
                                                     <span className='text-muted-foreground text-xs font-medium'>
                                                         {item.ip_alias

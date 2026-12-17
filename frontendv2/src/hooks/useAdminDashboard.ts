@@ -119,25 +119,28 @@ export function useAdminDashboard() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    const fetchDashboard = useCallback(async (forceRefresh = false) => {
-        setLoading(true);
-        setError(null);
-        try {
-            const response = await axios.get('/api/admin/dashboard', {
-                withCredentials: true,
-                params: forceRefresh ? { refresh: '1' } : undefined,
-            });
-            if (response.data.success) {
-                setData(response.data.data);
-            } else {
-                setError(getApiErrorMessageFromPayload(response.data, t, 'common.error'));
+    const fetchDashboard = useCallback(
+        async (forceRefresh = false) => {
+            setLoading(true);
+            setError(null);
+            try {
+                const response = await axios.get('/api/admin/dashboard', {
+                    withCredentials: true,
+                    params: forceRefresh ? { refresh: '1' } : undefined,
+                });
+                if (response.data.success) {
+                    setData(response.data.data);
+                } else {
+                    setError(getApiErrorMessageFromPayload(response.data, t, 'common.error'));
+                }
+            } catch (err: unknown) {
+                setError(getApiErrorMessage(err, t, 'common.error'));
+            } finally {
+                setLoading(false);
             }
-        } catch (err: unknown) {
-            setError(getApiErrorMessage(err, t, 'common.error'));
-        } finally {
-            setLoading(false);
-        }
-    }, [t]);
+        },
+        [t],
+    );
 
     useEffect(() => {
         void fetchDashboard();
