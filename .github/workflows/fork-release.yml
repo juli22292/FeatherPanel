@@ -55,13 +55,32 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Build the amd64 image and load it into the local daemon so it can both be
+      # saved as a release archive and pushed to GHCR.
       - uses: docker/build-push-action@v6
         with:
           context: ./${{ matrix.context }}
-          push: true
-          tags: |
-            ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}:${{ github.ref_name }}
-            ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}:latest
+          load: true
+          tags: ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}:${{ github.ref_name }}
+      # Save the archive before adding the :latest tag, so the saved manifest lists
+      # exactly the versioned tag the host updater verifies.
+      - name: Save Docker image archive
+        run: |
+          image="ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}"
+          tag="${GITHUB_REF_NAME}"
+          docker save "$image:$tag" | gzip > "featherpanel-${{ matrix.image }}-linux-amd64-$tag.tar.gz"
+      - name: Push images to GHCR
+        run: |
+          image="ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}"
+          tag="${GITHUB_REF_NAME}"
+          docker tag "$image:$tag" "$image:latest"
+          docker push "$image:$tag"
+          docker push "$image:latest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.image }}
+          path: featherpanel-${{ matrix.image }}-linux-amd64-*.tar.gz
+          retention-days: 1
 
   release:
     needs: images
@@ -72,7 +91,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Create source archive
         run: git archive --format=tar.gz --prefix="FeatherPanel-${GITHUB_REF_NAME}/" -o "FeatherPanel-${GITHUB_REF_NAME}.tar.gz" HEAD
+      - name: Collect Docker image archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: release-assets
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: FeatherPanel-${{ github.ref_name }}.tar.gz
+          files: |
+            FeatherPanel-${{ github.ref_name }}.tar.gz
+            release-assets/*.tar.gz
           generate_release_notes: true
