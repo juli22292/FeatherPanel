@@ -19,15 +19,35 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
+  # The commit to build: the existing tag, or for a manual run of a tag that does
+  # not exist yet, the commit the workflow runs on (the release then creates the tag there).
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha 2>/dev/null || true)"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { echo "Tag $TAG not found" >&2; exit 1; }
+            sha="$GITHUB_SHA"
+            echo "Tag $TAG does not exist yet; building $sha and creating the tag there."
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   ci:
+    needs: source
     # Every release build, including a manual rebuild from the Actions UI, runs the
     # full CI gate first, so no untested code is ever packaged.
     uses: ./.github/workflows/fork-ci.yml
     with:
-      ref: ${{ github.event.inputs.tag || github.ref_name }}
+      ref: ${{ needs.source.outputs.sha }}
 
   images:
-    needs: ci
+    needs: [source, ci]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -47,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.source.outputs.sha }}
       - name: Check release version
         shell: bash
         run: |
@@ -96,7 +116,7 @@ jobs:
           retention-days: 1
 
   release:
-    needs: images
+    needs: [source, images]
     if: ${{ always() && needs.images.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -104,7 +124,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.source.outputs.sha }}
       - name: Create source archive
         run: git archive --format=tar.gz --prefix="FeatherPanel-${TAG}/" -o "FeatherPanel-${TAG}.tar.gz" HEAD
       - name: Collect Docker image archives
@@ -134,6 +154,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
+          target_commitish: ${{ needs.source.outputs.sha }}
           files: |
             FeatherPanel-${{ env.TAG }}.tar.gz
             release-assets/*.tar.gz
