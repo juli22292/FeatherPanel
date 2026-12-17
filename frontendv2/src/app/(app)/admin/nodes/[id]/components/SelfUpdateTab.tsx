@@ -35,8 +35,30 @@ interface SelfUpdateTabProps {
 const DEFAULT_OPTIONS = {
     repoOwner: 'mythicalltd',
     repoName: 'featherwings',
-    downloadUrl: 'https://github.com/mythicalltd/featherwings/releases/latest/download/featherwings',
+    downloadUrl: 'https://github.com/mythicalltd/featherwings/releases/latest/download/wings_linux_amd64',
 };
+
+/**
+ * True when the self-update request ended without a clear answer from Wings: a timeout or a
+ * dropped connection (often a proxy limit, or Wings restarting with the new binary). The update
+ * may still be running, so the UI re-checks the version instead of only reporting a failure.
+ */
+function selfUpdateMayBeRunning(error: unknown): boolean {
+    if (!axios.isAxiosError(error) || axios.isCancel(error)) {
+        return false;
+    }
+    if (error.response === undefined) {
+        return true;
+    }
+    const body = error.response.data as { data?: { update_may_be_running?: boolean } } | undefined;
+    if (body && typeof body === 'object' && body.data?.update_may_be_running) {
+        return true;
+    }
+    const status = error.response.status;
+    const isJson = typeof error.response.data === 'object' && error.response.data !== null;
+    // Gateway errors without a panel JSON body come from a reverse proxy that gave up waiting.
+    return !isJson && (status === 502 || status === 503 || status === 504 || status === 522 || status === 524);
+}
 
 export function SelfUpdateTab({ nodeId, systemData, onRefresh }: SelfUpdateTabProps) {
     const { t } = useTranslation();
@@ -99,9 +121,32 @@ export function SelfUpdateTab({ nodeId, systemData, onRefresh }: SelfUpdateTabPr
         }));
     }, [versionStatus, nodeId]);
 
+    const verifyAfterUncertainUpdate = async (previousVersion: string | undefined) => {
+        // Give Wings time to finish downloading and to restart, then compare versions.
+        for (let attempt = 0; attempt < 6; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 15000));
+            try {
+                const res = await axios.get(`/api/admin/nodes/${nodeId}/version-status`);
+                if (res.data?.success) {
+                    const status: VersionStatus = res.data.data;
+                    setVersionStatus(status);
+                    if (status.current_version && status.current_version !== previousVersion) {
+                        toast.success(t('admin.node.view.self_update.verified', { version: status.current_version }));
+                        onRefresh();
+                        return;
+                    }
+                }
+            } catch {
+                // Wings is probably still restarting; try again.
+            }
+        }
+        toast.error(t('admin.node.view.self_update.unverified'));
+    };
+
     const handleUpdate = async () => {
         if (!confirm(t('admin.node.view.self_update.confirm'))) return;
 
+        const previousVersion = versionStatus?.current_version ?? systemData?.wings?.version;
         setUpdating(true);
         try {
             const { data } = await axios.post(`/api/admin/nodes/${nodeId}/self-update`, {
@@ -123,7 +168,13 @@ export function SelfUpdateTab({ nodeId, systemData, onRefresh }: SelfUpdateTabPr
                 toast.error(getApiErrorMessageFromPayload(data, t, 'admin.node.view.self_update.failed'));
             }
         } catch (e: unknown) {
-            toast.error(getApiErrorMessage(e, t, 'admin.node.view.self_update.failed'));
+            if (selfUpdateMayBeRunning(e)) {
+                const reason = getApiErrorMessage(e, t, 'admin.node.view.self_update.pending');
+                toast.info(`${reason} ${t('admin.node.view.self_update.verifying')}`);
+                await verifyAfterUncertainUpdate(previousVersion);
+            } else {
+                toast.error(getApiErrorMessage(e, t, 'admin.node.view.self_update.failed'), { duration: 15000 });
+            }
         } finally {
             setUpdating(false);
         }

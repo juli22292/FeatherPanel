@@ -752,16 +752,18 @@ class SystemService
      * @param array $options Self-update options payload
      * @param bool $disableRetries Whether to disable client-level retry logic
      * @param bool $useCalagopusUpgrade Use Calagopus /api/system/upgrade endpoint
+     * @param int|null $timeout Per-request timeout in seconds. FeatherWings downloads and verifies
+     *                          the new binary before it answers, which can take minutes.
      */
-    public function triggerSelfUpdate(array $options, bool $disableRetries = false, bool $useCalagopusUpgrade = false): array
+    public function triggerSelfUpdate(array $options, bool $disableRetries = false, bool $useCalagopusUpgrade = false, ?int $timeout = null): array
     {
         $maxRetries = $disableRetries ? 0 : 3;
 
         if ($useCalagopusUpgrade) {
-            return $this->connection->post('/api/system/upgrade', $options, [], $maxRetries);
+            return $this->connection->post('/api/system/upgrade', $options, [], $maxRetries, $timeout);
         }
 
-        return $this->connection->post('/api/system/self-update', $options, [], $maxRetries);
+        return $this->connection->post('/api/system/self-update', $options, [], $maxRetries, $timeout);
     }
 
     /**

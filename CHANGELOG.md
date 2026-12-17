@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.5.7.9 (ServerPanel)
+
+- Fix the Wings update on a node failing with only "Failed to trigger self-update". The panel gave up after 30 seconds while Wings was still downloading the new version; it now waits up to about five minutes. Wings is still updated from the official FeatherWings releases.
+- Show why a Wings update failed: the message from Wings (for example API updates disabled, no GitHub access, checksum missing) with a hint on what to change, or that the node is unreachable.
+- When the connection drops during the update (Wings restarting or a proxy timeout), the panel checks the Wings version again for 90 seconds and reports whether the update went through.
+
 ## v1.5.7.8 (ServerPanel)
 
 - Issue a separate activation key for each panel, bound to its installation ID and signed with the owner's key. Keys can expire and can be revoked without an update. The shared key from 1.5.7.7 keeps working until it is replaced or revoked.

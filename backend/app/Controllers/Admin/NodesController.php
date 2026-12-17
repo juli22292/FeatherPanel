@@ -41,7 +41,9 @@ use Symfony\Component\HttpFoundation\Request;
 use App\Observability\NodeDaemonObservability;
 use Symfony\Component\HttpFoundation\Response;
 use App\Services\Servers\ServerTransferInitiator;
+use App\Services\Wings\Exceptions\WingsRequestException;
 use App\Services\Wings\Exceptions\WingsConnectionException;
+use App\Services\Wings\Exceptions\WingsAuthenticationException;
 
 #[OA\Schema(
     schema: 'Node',
@@ -178,6 +180,9 @@ use App\Services\Wings\Exceptions\WingsConnectionException;
 )]
 class NodesController
 {
+    /** Seconds the panel waits for Wings to download, verify and install an update. */
+    private const SELF_UPDATE_TIMEOUT = 290;
+
     #[OA\Get(
         path: '/api/admin/nodes',
         summary: 'Get all nodes',
@@ -1119,7 +1124,9 @@ class NodesController
                 $updatePayload = $mapped['payload'];
             }
 
-            $response = $wings->getSystem()->triggerSelfUpdate($updatePayload, true, $useCalagopusUpgrade);
+            // FeatherWings downloads and verifies the new binary before it answers. The default
+            // 30 s client timeout aborted most updates, which then showed only a generic error.
+            $response = $wings->getSystem()->triggerSelfUpdate($updatePayload, true, $useCalagopusUpgrade, self::SELF_UPDATE_TIMEOUT);
 
             Activity::createActivity([
                 'user_uuid' => $admin['uuid'] ?? null,
@@ -1134,7 +1141,12 @@ class NodesController
         } catch (\Throwable $e) {
             App::getInstance(true)->getLogger()->error('Failed to trigger self-update for node ' . $id . ': ' . $e->getMessage());
 
-            return ApiResponse::error('Failed to trigger self-update', 'NODE_SELF_UPDATE_FAILED', 500);
+            $failure = self::describeSelfUpdateFailure($e);
+
+            return ApiResponse::error($failure['message'], $failure['code'], $failure['status'], [
+                'detail' => $e->getMessage(),
+                'update_may_be_running' => $failure['update_may_be_running'],
+            ]);
         }
     }
 
@@ -2118,6 +2130,91 @@ class NodesController
             'failed_count' => count($results['failed']),
             'skipped_count' => count($results['skipped']),
         ], 'Mass transfer processed', 200);
+    }
+
+    /**
+     * Turn a failed self-update call into a message that says what went wrong,
+     * instead of the generic "Failed to trigger self-update".
+     *
+     * @return array{message: string, code: string, status: int, update_may_be_running: bool}
+     */
+    private static function describeSelfUpdateFailure(\Throwable $e): array
+    {
+        $detail = trim($e->getMessage());
+        if ($detail === '') {
+            $detail = get_class($e);
+        }
+
+        $lower = strtolower($detail);
+        $hint = '';
+        if (str_contains($lower, 'self-update via api is disabled')) {
+            $hint = ' Set system.updates.allow_api: true in the Wings config.yml and restart Wings.';
+        } elseif (str_contains($lower, 'url-based updates are disabled')) {
+            $hint = ' Clear system.updates.default_url or set system.updates.enable_url: true in the Wings config.yml.';
+        } elseif (str_contains($lower, 'checksum')) {
+            $hint = ' The release has no matching checksum for this node; retry with "Disable Checksum" only if you trust the source.';
+        } elseif (str_contains($lower, 'github.com')) {
+            $hint = ' The node could not reach GitHub. Check DNS/outbound HTTPS on the node (and GitHub rate limits).';
+        } elseif (str_contains($lower, 'an unexpected error was encountered')) {
+            $hint = ' Look up the request id in the Wings log on the node (journalctl -u wings -n 200).';
+        }
+
+        if ($e instanceof WingsAuthenticationException) {
+            if ($hint === '') {
+                $hint = ' Check that the node token in the Wings config matches the panel.';
+            }
+
+            return [
+                'message' => 'Wings rejected the self-update request: ' . $detail . '.' . $hint,
+                'code' => 'NODE_SELF_UPDATE_REJECTED',
+                'status' => 400,
+                'update_may_be_running' => false,
+            ];
+        }
+
+        if ($e instanceof WingsRequestException) {
+            $httpCode = (int) $e->getCode();
+
+            return [
+                'message' => 'Wings could not update itself (HTTP ' . $httpCode . '): ' . $detail . '.' . $hint,
+                'code' => 'NODE_SELF_UPDATE_WINGS_ERROR',
+                'status' => $httpCode >= 400 && $httpCode < 500 ? 400 : 502,
+                'update_may_be_running' => false,
+            ];
+        }
+
+        if ($e instanceof WingsConnectionException) {
+            if (str_contains($lower, 'curl error 28') || str_contains($lower, 'timed out') || str_contains($lower, 'timeout')) {
+                return [
+                    'message' => 'Wings did not answer within ' . self::SELF_UPDATE_TIMEOUT . ' seconds. The update may still be running on the node; check the version again in a minute.',
+                    'code' => 'NODE_SELF_UPDATE_TIMEOUT',
+                    'status' => 504,
+                    'update_may_be_running' => true,
+                ];
+            }
+            if (str_contains($lower, 'curl error 52') || str_contains($lower, 'curl error 56') || str_contains($lower, 'empty reply') || str_contains($lower, 'connection reset')) {
+                return [
+                    'message' => 'The connection to Wings closed during the update, usually because Wings restarted with the new version. Check the version again in a minute.',
+                    'code' => 'NODE_SELF_UPDATE_CONNECTION_LOST',
+                    'status' => 504,
+                    'update_may_be_running' => true,
+                ];
+            }
+
+            return [
+                'message' => 'The panel could not reach Wings on this node: ' . $detail,
+                'code' => 'NODE_SELF_UPDATE_UNREACHABLE',
+                'status' => 502,
+                'update_may_be_running' => false,
+            ];
+        }
+
+        return [
+            'message' => 'Failed to trigger self-update: ' . $detail,
+            'code' => 'NODE_SELF_UPDATE_ERROR',
+            'status' => 500,
+            'update_may_be_running' => false,
+        ];
     }
 
     /**
