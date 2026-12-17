@@ -4,17 +4,30 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to (re)build and attach assets to, e.g. v1.5.7.7'
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+# The tag to build: the pushed tag, or the tag typed into "Run workflow".
+# This lets a release be rebuilt from the Actions UI without touching git tags.
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
 jobs:
   ci:
-    if: github.ref_type == 'tag'
+    # Only the automatic tag-push path runs the full CI gate. A manual rebuild of
+    # an existing (already tested) tag skips it so assets can be backfilled fast.
+    if: github.event_name == 'push'
     uses: ./.github/workflows/fork-ci.yml
 
   images:
     needs: ci
+    if: ${{ always() && (needs.ci.result == 'success' || needs.ci.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -33,10 +46,12 @@ jobs:
             context: runner
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - name: Check release version
         shell: bash
         run: |
-          tag="${GITHUB_REF_NAME}"
+          tag="${TAG}"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           version="${tag#v}"
           package_version="$version"
@@ -61,20 +76,18 @@ jobs:
         with:
           context: ./${{ matrix.context }}
           load: true
-          tags: ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}:${{ github.ref_name }}
+          tags: ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}:${{ env.TAG }}
       # Save the archive before adding the :latest tag, so the saved manifest lists
       # exactly the versioned tag the host updater verifies.
       - name: Save Docker image archive
         run: |
           image="ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}"
-          tag="${GITHUB_REF_NAME}"
-          docker save "$image:$tag" | gzip > "featherpanel-${{ matrix.image }}-linux-amd64-$tag.tar.gz"
+          docker save "$image:$TAG" | gzip > "featherpanel-${{ matrix.image }}-linux-amd64-$TAG.tar.gz"
       - name: Push images to GHCR
         run: |
           image="ghcr.io/${{ steps.owner.outputs.name }}/featherpanel-${{ matrix.image }}"
-          tag="${GITHUB_REF_NAME}"
-          docker tag "$image:$tag" "$image:latest"
-          docker push "$image:$tag"
+          docker tag "$image:$TAG" "$image:latest"
+          docker push "$image:$TAG"
           docker push "$image:latest"
       - uses: actions/upload-artifact@v4
         with:
@@ -84,13 +97,16 @@ jobs:
 
   release:
     needs: images
+    if: ${{ always() && needs.images.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - name: Create source archive
-        run: git archive --format=tar.gz --prefix="FeatherPanel-${GITHUB_REF_NAME}/" -o "FeatherPanel-${GITHUB_REF_NAME}.tar.gz" HEAD
+        run: git archive --format=tar.gz --prefix="FeatherPanel-${TAG}/" -o "FeatherPanel-${TAG}.tar.gz" HEAD
       - name: Collect Docker image archives
         uses: actions/download-artifact@v4
         with:
@@ -99,7 +115,8 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.TAG }}
           files: |
-            FeatherPanel-${{ github.ref_name }}.tar.gz
+            FeatherPanel-${{ env.TAG }}.tar.gz
             release-assets/*.tar.gz
           generate_release_notes: true
