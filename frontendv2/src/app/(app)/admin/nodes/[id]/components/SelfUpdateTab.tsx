@@ -149,7 +149,7 @@ export function SelfUpdateTab({ nodeId, systemData, onRefresh }: SelfUpdateTabPr
         const previousVersion = versionStatus?.current_version ?? systemData?.wings?.version;
         setUpdating(true);
         try {
-            const { data } = await axios.post(`/api/admin/nodes/${nodeId}/self-update`, {
+            const { data, status } = await axios.post(`/api/admin/nodes/${nodeId}/self-update`, {
                 source: options.source,
                 repo_owner: options.source === 'github' ? options.repoOwner : undefined,
                 repo_name: options.source === 'github' ? options.repoName : undefined,
@@ -160,7 +160,11 @@ export function SelfUpdateTab({ nodeId, systemData, onRefresh }: SelfUpdateTabPr
                 disable_checksum: options.disableChecksum,
             });
 
-            if (data.success) {
+            if (data.success && status === 200) {
+                // Nothing to install: Wings already runs the requested version.
+                toast.info(data.message || t('admin.node.view.self_update.success'));
+                fetchVersionStatus();
+            } else if (data.success) {
                 toast.success(t('admin.node.view.self_update.success'));
                 onRefresh();
                 fetchVersionStatus();

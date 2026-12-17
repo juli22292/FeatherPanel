@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.7.10 (ServerPanel)
+
+- Fix the Wings update failing with "checksum not found for requested binary". FeatherWings cannot read the checksum file of its own GitHub releases (it matches whole `<sha256>  <file>` lines against a pattern for a bare hash). The panel now looks up the binary for the node's architecture and its SHA256 in the official FeatherWings release and passes both to Wings as a verified direct-URL update.
+- If Wings already runs the latest version, the panel says so instead of reinstalling it.
+
 ## v1.5.7.9 (ServerPanel)
 
 - Fix the Wings update on a node failing with only "Failed to trigger self-update". The panel gave up after 30 seconds while Wings was still downloading the new version; it now waits up to about five minutes. Wings is still updated from the official FeatherWings releases.

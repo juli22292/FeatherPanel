@@ -1,4 +1,14 @@
 {
+  "1.5.7.10": {
+    "version": "1.5.7.10",
+    "published_at": "2026-12-17",
+    "channel": "stable",
+    "notes": {
+      "en": "- Fix the Wings update failing with \"checksum not found for requested binary\". FeatherWings cannot read the checksum file of its own GitHub releases, so the panel now looks up the binary for the node's architecture and its SHA256 in the official FeatherWings release and passes both to Wings, which verifies the download before installing it.\n- If Wings already runs the latest version, the panel says so instead of reinstalling it (use \"Force Update\" to reinstall).",
+      "de": "- Behoben: Das Wings-Update schlug mit „checksum not found for requested binary“ fehl. FeatherWings kann die Prüfsummendatei seiner eigenen GitHub-Releases nicht lesen. Das Panel sucht jetzt im offiziellen FeatherWings-Release die Datei für die Architektur der Node samt SHA256 heraus und gibt beides an Wings weiter; Wings prüft den Download vor der Installation.\n- Läuft Wings schon in der neuesten Version, sagt das Panel das, statt neu zu installieren („Force Update“ installiert trotzdem neu)."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.5.7.10"
+  },
   "1.5.7.9": {
     "version": "1.5.7.9",
     "published_at": "2026-12-17",

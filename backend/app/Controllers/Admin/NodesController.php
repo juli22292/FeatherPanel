@@ -1122,6 +1122,31 @@ class NodesController
                     );
                 }
                 $updatePayload = $mapped['payload'];
+            } elseif ($cleanPayload['source'] === 'github' && empty($cleanPayload['disable_checksum'])) {
+                // FeatherWings cannot read the checksum of a GitHub release itself: it matches
+                // "<sha256>  <file>" lines against a pattern for a bare hash, so every verified
+                // GitHub update fails with "checksum not found". The panel looks up the release
+                // asset and its SHA256 here and hands both to Wings as a direct URL update,
+                // which Wings still verifies before it installs the binary.
+                $resolved = $this->resolveFeatherWingsGithubAsset($wings, $caps, $cleanPayload);
+                if (isset($resolved['up_to_date'])) {
+                    return ApiResponse::success([
+                        'result' => ['message' => 'Wings already runs ' . $resolved['up_to_date'] . '.'],
+                    ], 'Wings already runs ' . $resolved['up_to_date'] . '; enable "Force Update" to reinstall it.', 200);
+                }
+                if (isset($resolved['error'])) {
+                    return ApiResponse::error(
+                        (string) $resolved['error'],
+                        (string) ($resolved['code'] ?? 'NODE_SELF_UPDATE_RELEASE'),
+                        (int) ($resolved['status'] ?? 502)
+                    );
+                }
+                $updatePayload = [
+                    'source' => 'url',
+                    'url' => $resolved['url'],
+                    'sha256' => $resolved['sha256'],
+                    'force' => !empty($cleanPayload['force']),
+                ];
             }
 
             // FeatherWings downloads and verifies the new binary before it answers. The default
@@ -2259,6 +2284,126 @@ class NodesController
                 'restart_command' => 'systemctl',
                 'restart_command_args' => ['restart', $unit],
             ],
+        ];
+    }
+
+    /**
+     * Find the FeatherWings binary for the node's architecture in a GitHub release and its
+     * SHA256 from the release's checksums.txt.
+     *
+     * @param array<string, mixed> $options
+     *
+     * @return array{url?: string, sha256?: string, up_to_date?: string, error?: string, code?: string, status?: int}
+     */
+    private function resolveFeatherWingsGithubAsset(Wings $wings, DaemonCapabilities $caps, array $options): array
+    {
+        $defaults = $caps->defaults();
+        $owner = isset($options['repo_owner']) && is_string($options['repo_owner']) && $options['repo_owner'] !== ''
+            ? $options['repo_owner']
+            : (string) $defaults['github_owner'];
+        $repo = isset($options['repo_name']) && is_string($options['repo_name']) && $options['repo_name'] !== ''
+            ? $options['repo_name']
+            : (string) $defaults['github_repo'];
+        if (!preg_match('/^[A-Za-z0-9_.-]+$/', $owner) || !preg_match('/^[A-Za-z0-9_.-]+$/', $repo)) {
+            return ['error' => 'Invalid GitHub repository ' . $owner . '/' . $repo, 'code' => 'NODE_SELF_UPDATE_INVALID', 'status' => 400];
+        }
+
+        try {
+            $systemInfo = $wings->getSystem()->getSystemInfo();
+        } catch (\Throwable $e) {
+            return [
+                'error' => 'Could not read the node\'s architecture from Wings: ' . $e->getMessage(),
+                'code' => 'NODE_SELF_UPDATE_ARCH',
+                'status' => 502,
+            ];
+        }
+        $rawArch = strtolower((string) ($systemInfo['architecture'] ?? $systemInfo['arch'] ?? ''));
+        if (str_contains($rawArch, 'aarch64') || str_contains($rawArch, 'arm64')) {
+            $arch = 'arm64';
+        } elseif (str_contains($rawArch, 'x86_64') || str_contains($rawArch, 'amd64')) {
+            $arch = 'amd64';
+        } else {
+            return [
+                'error' => 'FeatherWings has no release build for the node architecture "' . $rawArch . '"',
+                'code' => 'NODE_SELF_UPDATE_ARCH',
+                'status' => 400,
+            ];
+        }
+
+        $version = isset($options['version']) && is_string($options['version']) ? trim($options['version']) : '';
+        if ($version !== '' && $version[0] !== 'v') {
+            $version = 'v' . $version;
+        }
+        $releaseUrl = 'https://api.github.com/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo)
+            . ($version === '' ? '/releases/latest' : '/releases/tags/' . rawurlencode($version));
+
+        $client = new Client([
+            'timeout' => 20,
+            'verify' => true,
+            'headers' => ['User-Agent' => 'FeatherPanel', 'Accept' => 'application/vnd.github+json'],
+        ]);
+
+        try {
+            $release = json_decode($client->get($releaseUrl)->getBody()->getContents(), true);
+        } catch (\Throwable $e) {
+            return [
+                'error' => 'The panel could not read the Wings release from GitHub (' . $owner . '/' . $repo . ($version !== '' ? ' ' . $version : '') . '): ' . $e->getMessage(),
+                'code' => 'NODE_SELF_UPDATE_RELEASE',
+                'status' => 502,
+            ];
+        }
+        if (!is_array($release) || !isset($release['tag_name'], $release['assets']) || !is_array($release['assets'])) {
+            return ['error' => 'GitHub returned no usable release for ' . $owner . '/' . $repo, 'code' => 'NODE_SELF_UPDATE_RELEASE', 'status' => 502];
+        }
+        $tag = (string) $release['tag_name'];
+
+        $current = ltrim((string) ($systemInfo['version'] ?? ''), 'v');
+        if (empty($options['force']) && $current !== '' && $current === ltrim($tag, 'v')) {
+            return ['up_to_date' => $tag];
+        }
+
+        $binaryName = 'wings_linux_' . $arch;
+        $binaryUrl = null;
+        $checksumsUrl = null;
+        foreach ($release['assets'] as $asset) {
+            if (!is_array($asset)) {
+                continue;
+            }
+            $name = (string) ($asset['name'] ?? '');
+            $downloadUrl = (string) ($asset['browser_download_url'] ?? '');
+            if ($name === $binaryName) {
+                $binaryUrl = $downloadUrl;
+            } elseif ($name === 'checksums.txt') {
+                $checksumsUrl = $downloadUrl;
+            }
+        }
+        if ($binaryUrl === null || $binaryUrl === '') {
+            return ['error' => 'Release ' . $tag . ' of ' . $owner . '/' . $repo . ' has no ' . $binaryName . ' binary', 'code' => 'NODE_SELF_UPDATE_RELEASE', 'status' => 400];
+        }
+        if ($checksumsUrl === null || $checksumsUrl === '') {
+            return [
+                'error' => 'Release ' . $tag . ' of ' . $owner . '/' . $repo . ' has no checksums.txt; retry with "Disable Checksum" only if you trust the source',
+                'code' => 'NODE_SELF_UPDATE_RELEASE',
+                'status' => 400,
+            ];
+        }
+
+        try {
+            $checksums = $client->get($checksumsUrl)->getBody()->getContents();
+        } catch (\Throwable $e) {
+            return ['error' => 'The panel could not download checksums.txt of release ' . $tag . ': ' . $e->getMessage(), 'code' => 'NODE_SELF_UPDATE_RELEASE', 'status' => 502];
+        }
+
+        foreach (preg_split('/\r?\n/', $checksums) ?: [] as $line) {
+            if (preg_match('/^([a-fA-F0-9]{64})\s+\*?(\S+)\s*$/', trim($line), $m) && basename($m[2]) === $binaryName) {
+                return ['url' => $binaryUrl, 'sha256' => strtolower($m[1])];
+            }
+        }
+
+        return [
+            'error' => 'checksums.txt of release ' . $tag . ' lists no checksum for ' . $binaryName,
+            'code' => 'NODE_SELF_UPDATE_RELEASE',
+            'status' => 400,
         ];
     }
 
