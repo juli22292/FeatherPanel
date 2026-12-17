@@ -41,4 +41,52 @@ return function (RouteCollection $routes): void {
         Permissions::ADMIN_ROOT,
         ['POST'],
     );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-issuer-status',
+        '/api/admin/license/issuer',
+        fn (Request $request) => (new LicenseController())->issuerStatus(),
+        Permissions::ADMIN_ROOT,
+        ['GET'],
+    );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-issuer-key-set',
+        '/api/admin/license/issuer',
+        fn (Request $request) => (new LicenseController())->setSigningKey($request),
+        Permissions::ADMIN_ROOT,
+        ['PUT'],
+    );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-issuer-key-remove',
+        '/api/admin/license/issuer',
+        fn (Request $request) => (new LicenseController())->removeSigningKey(),
+        Permissions::ADMIN_ROOT,
+        ['DELETE'],
+    );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-issuer-github',
+        '/api/admin/license/issuer/github',
+        fn (Request $request) => (new LicenseController())->setGithubToken($request),
+        Permissions::ADMIN_ROOT,
+        ['PUT'],
+    );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-issuer-issue',
+        '/api/admin/license/issuer/keys',
+        fn (Request $request) => (new LicenseController())->issue($request),
+        Permissions::ADMIN_ROOT,
+        ['POST'],
+    );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-issuer-revoke',
+        '/api/admin/license/issuer/keys/{kid}/revoke',
+        fn (Request $request, array $args) => (new LicenseController())->revoke((string) $args['kid']),
+        Permissions::ADMIN_ROOT,
+        ['POST'],
+    );
 };

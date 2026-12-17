@@ -76,6 +76,8 @@ def cmd_init(args) -> None:
     print("  2. In GitHub: Settings > Secrets and variables > Actions > New repository secret")
     print("     Name: RELEASE_SIGNING_KEY   Value: the content of release.key")
     print("  3. Send the two PUBLIC keys above to whoever builds the release.")
+    print("  4. After the release: paste the content of license.key in your own panel under")
+    print("     System > Activation > Issue activation keys. This PC stays your backup.")
 
 
 def cmd_pubkeys(args) -> None:

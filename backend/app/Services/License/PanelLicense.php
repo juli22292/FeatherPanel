@@ -289,6 +289,20 @@ final class PanelLicense
         return in_array(strtolower($keyId), self::revokedKeyIds(), true);
     }
 
+    /** The public key activation keys are checked against, or null when none is configured. */
+    public static function publicKeyHex(): ?string
+    {
+        $key = self::publicKey();
+
+        return $key === null ? null : bin2hex($key);
+    }
+
+    /** Whether a string is a well-formed installation ID. */
+    public static function isInstallationId(string $value): bool
+    {
+        return preg_match(self::INSTALLATION_PATTERN, $value) === 1;
+    }
+
     private static function publicKey(): ?string
     {
         $hex = self::$testPublicKey ?? (string) self::PUBLIC_KEY;

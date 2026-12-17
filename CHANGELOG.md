@@ -4,6 +4,7 @@
 
 - Issue a separate activation key for each panel, bound to its installation ID and signed with the owner's key. Keys can expire and can be revoked without an update. The shared key from 1.5.7.7 keeps working until it is replaced or revoked.
 - Add System > Activation with the status, installation ID and key details, and `php cli license` to show the installation ID and activate from the server shell.
+- Issue, list and revoke activation keys in the provider's own panel once its private license key is stored there; a GitHub token can publish revocations automatically. `deploy/signing/fp-keys.py` stays as an offline backup with the same key.
 - Install only signed releases with the host updater. The release workflow signs a checksum list of all assets and runs the full CI before every release, also when started by hand.
 - Generate random database and Redis passwords for new installations and remove the tracked demo `.env` files.
 

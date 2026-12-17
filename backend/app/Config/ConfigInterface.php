@@ -453,6 +453,12 @@ interface ConfigInterface
     public const PANEL_INSTALLATION_ID = 'panel_installation_id';
     /** JSON list of revoked activation key IDs, refreshed from GitHub by cron. */
     public const PANEL_LICENSE_REVOKED = 'panel_license_revoked';
+    /** Issuer mode (owner's panel only): Ed25519 seed (hex) matching PanelLicense::PUBLIC_KEY. */
+    public const PANEL_LICENSE_SIGNING_KEY = 'panel_license_signing_key';
+    /** Issuer mode: JSON list of keys issued from this panel (never the keys themselves). */
+    public const PANEL_LICENSE_ISSUED = 'panel_license_issued';
+    /** Issuer mode (optional): GitHub token allowed to update the revocation list in the repository. */
+    public const PANEL_LICENSE_GITHUB_TOKEN = 'panel_license_github_token';
 
     /**
      * Temp uploads (public file sharing from server file manager via Wings).

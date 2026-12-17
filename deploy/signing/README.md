@@ -23,7 +23,19 @@ Das legt den Ordner `~/featherpanel-keys` mit `license.key` und `release.key` an
 
 `python fp-keys.py pubkeys` zeigt die öffentlichen Schlüssel jederzeit wieder an.
 
-## Aktivierungsschlüssel ausstellen
+## Aktivierungsschlüssel im eigenen Panel ausstellen
+
+Alle Panels laufen mit demselben Release aus diesem Fork. Ausstellen funktioniert nur in dem Panel, in dem du deinen privaten Lizenzschlüssel hinterlegst:
+
+1. Öffne in deinem Panel System > Aktivierung.
+2. Füge unter „Aktivierungsschlüssel ausstellen“ den Inhalt von `license.key` ein und klicke auf „Ausstellen aktivieren“. Das Panel nimmt nur den Schlüssel an, der zum öffentlichen Schlüssel im Release passt. In Kunden-Panels lässt sich das deshalb nicht aktivieren.
+3. Danach stellst du dort Schlüssel aus, siehst alle ausgestellten Schlüssel und kannst sie sperren.
+
+Der Schlüssel wird verschlüsselt in der Datenbank deines Panels gespeichert. `license.key` bleibt auf deinem PC als Backup: Fällt dein Panel aus, stellst du mit `fp-keys.py` weiterhin gültige Schlüssel aus. Schlüssel, die du am PC ausstellst, erscheinen nicht in der Liste im Panel.
+
+Optional: Mit einem Fine-grained GitHub-Token (nur dieses Repository, Berechtigung „Contents: Read and write“) trägt das Panel gesperrte Schlüssel selbst in `revoked.json` ein. Ohne Token sperrt das Panel den Schlüssel nur bei sich, und du trägst die Schlüssel-ID von Hand ein (siehe unten).
+
+## Aktivierungsschlüssel am PC ausstellen (Backup)
 
 Der Kunde sieht im gesperrten Panel (oder unter System > Aktivierung, oder mit `php cli license`) seine Installations-ID, zum Beispiel `FP-1A2B-3C4D-5E6F-7A8B`.
 

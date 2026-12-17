@@ -27,3 +27,21 @@ export interface LicenseStatus {
     installation_id: string;
     signed_keys_available: boolean;
 }
+
+/** A key issued from this panel (the key itself is never stored). */
+export interface IssuedLicenseKey {
+    kid: string;
+    installation_id: string;
+    label: string | null;
+    issued_at: number;
+    expires_at: number | null;
+    revoked_at: number | null;
+}
+
+/** GET /api/admin/license/issuer: issuing in the provider's own panel. */
+export interface LicenseIssuerStatus {
+    enabled: boolean;
+    public_key_configured: boolean;
+    github_configured: boolean;
+    issued: IssuedLicenseKey[];
+}
