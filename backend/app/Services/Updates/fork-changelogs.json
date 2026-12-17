@@ -1,4 +1,14 @@
 {
+  "1.6.0": {
+    "version": "1.6.0",
+    "published_at": "2026-12-17",
+    "channel": "stable",
+    "notes": {
+      "en": "- Update to FeatherPanel 1.6.0. All changes from the official releases 1.5.7 to 1.6.0 are included, among them Schedules 2.0, Teams, file history and live collaborative editing, crash history, private networks, spell versions and configurations, API key scopes, node visibility, System servers and VDS, the allocation firewall and many fixes.\n- All ServerPanel features stay as they were: activation keys, signed releases and the host updater with restore, managed reverse proxies, subdomain requests with approval, live ticket updates, the VDS status page, mail templates, guest accounts and the Wings update fix.\n- In this fork the panel update still installs signed releases from GitHub directly; the new channel and branch dialog of the official updater is only used without the fork updater.",
+      "de": "- Update auf FeatherPanel 1.6.0. Alle Änderungen der offiziellen Versionen 1.5.7 bis 1.6.0 sind enthalten, darunter Schedules 2.0, Teams, Dateiverlauf und gemeinsames Live-Bearbeiten, Absturzverlauf, private Netzwerke, Spell-Versionen und -Konfigurationen, eingeschränkte API-Schlüssel, Node-Sichtbarkeit, System-Server und -VDS, die Allocation-Firewall und viele Fehlerbehebungen.\n- Alle ServerPanel-Funktionen bleiben unverändert: Aktivierungsschlüssel, signierte Releases und der Host-Updater mit Wiederherstellung, verwaltete Reverse Proxys, Subdomain-Anfragen mit Freigabe, Live-Aktualisierung von Tickets, die VDS-Statusseite, Mail-Vorlagen, Gastkonten und der Wings-Update-Fix.\n- Das Panel-Update installiert in diesem Fork weiterhin direkt signierte Releases von GitHub; der neue Kanal- und Branch-Dialog des offiziellen Updaters wird nur ohne den Fork-Updater verwendet."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.6.0"
+  },
   "1.5.7.10": {
     "version": "1.5.7.10",
     "published_at": "2026-12-17",

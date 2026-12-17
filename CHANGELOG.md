@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.6.0 (ServerPanel)
+
+- Update to FeatherPanel 1.6.0. All changes from the official releases 1.5.7 to 1.6.0 are included (see "v1.6.0 STABLE" below), among them Schedules 2.0, Teams, file history and live collaborative editing, crash history, private networks, spell versions and configurations, API key scopes, node visibility, System servers and VDS, the allocation firewall and many fixes.
+- All ServerPanel features stay as they were: activation keys, signed releases and the host updater with restore, managed reverse proxies, subdomain requests with approval, live ticket updates, the VDS status page, mail templates, guest accounts and the Wings update fix.
+- Creating a subdomain request now opens in a dialog on the subdomain list, like the official 1.6.0; requests still need approval unless a root administrator creates them.
+- The panel update in this fork still installs signed releases from GitHub directly. The new channel and branch dialog of the official updater is only used on panels without the fork updater.
+
 ## v1.5.7.10 (ServerPanel)
 
 - Fix the Wings update failing with "checksum not found for requested binary". FeatherWings cannot read the checksum file of its own GitHub releases (it matches whole `<sha256>  <file>` lines against a pattern for a bare hash). The panel now looks up the binary for the node's architecture and its SHA256 in the official FeatherWings release and passes both to Wings as a verified direct-URL update.
