@@ -20,14 +20,14 @@ env:
 
 jobs:
   ci:
-    # Only the automatic tag-push path runs the full CI gate. A manual rebuild of
-    # an existing (already tested) tag skips it so assets can be backfilled fast.
-    if: github.event_name == 'push'
+    # Every release build, including a manual rebuild from the Actions UI, runs the
+    # full CI gate first, so no untested code is ever packaged.
     uses: ./.github/workflows/fork-ci.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref_name }}
 
   images:
     needs: ci
-    if: ${{ always() && (needs.ci.result == 'success' || needs.ci.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -113,10 +113,27 @@ jobs:
           pattern: image-*
           path: release-assets
           merge-multiple: true
+      # Sign a checksum list of every asset with the owner's release key, so the host
+      # updater can tell a genuine release from one swapped on GitHub. The private key
+      # only lives in the RELEASE_SIGNING_KEY secret; without it the release fails.
+      # The signing tool comes from this workflow's own commit, so older tags can be rebuilt too.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: release-tooling
+      - name: Sign release assets
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          python3 -I release-tooling/deploy/signing/fp-keys.py sign-release --output release-assets \
+            "FeatherPanel-${TAG}.tar.gz" release-assets/*.tar.gz
+          cat release-assets/SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           files: |
             FeatherPanel-${{ env.TAG }}.tar.gz
             release-assets/*.tar.gz
+            release-assets/SHA256SUMS
+            release-assets/SHA256SUMS.sig
           generate_release_notes: true

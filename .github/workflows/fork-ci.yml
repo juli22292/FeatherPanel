@@ -4,8 +4,14 @@ on:
   pull_request:
   workflow_dispatch:
   push:
-    branches: [main, develop, 'codex/**']
+    branches: [main, develop, 'codex/**', 'claude/**']
   workflow_call:
+    inputs:
+      ref:
+        description: 'Commit or tag to test (default: the triggering commit)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -29,6 +35,8 @@ jobs:
           --health-interval=10s --health-timeout=5s --health-retries=10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.5"
@@ -49,6 +57,8 @@ jobs:
         working-directory: frontendv2
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: frontendv2/package.json
@@ -76,6 +86,8 @@ jobs:
             context: runner
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: docker/setup-buildx-action@v3
       - name: Check Docker build
         uses: docker/build-push-action@v6
@@ -88,6 +100,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - run: bash -n install.sh installer/install.bash installer/source/init/panel.bash deploy/fork-updater/install.sh
       - run: python3 -m unittest discover -s deploy/fork-updater -p 'test_*.py' -v
+      - run: python3 -m unittest discover -s deploy/signing -p 'test_*.py' -v
       - run: python3 -m unittest discover -s deploy/reverse-proxy-edge -p 'test_*.py' -v

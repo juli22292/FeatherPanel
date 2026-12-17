@@ -511,6 +511,32 @@ ensure_docker_updater_env() {
 	fi
 }
 
+# New installs get random database and Redis passwords instead of the compose
+# defaults. An existing database keeps its passwords: MariaDB only applies them
+# when its data volume is first created, so nothing changes once it exists.
+ensure_database_secrets_env() {
+	local env_file="/var/www/featherpanel/.env"
+	local var value
+
+	if docker volume ls --format '{{.Name}}' 2>/dev/null | grep -q 'mariadb_data$'; then
+		return 0
+	fi
+
+	mkdir -p /var/www/featherpanel
+	if [ ! -f "$env_file" ]; then
+		touch "$env_file"
+	fi
+	chmod 600 "$env_file"
+
+	for var in MARIADB_ROOT_PASSWORD MARIADB_PASSWORD REDIS_PASSWORD; do
+		if ! grep -q "^${var}=" "$env_file"; then
+			value=$(head -c 48 /dev/urandom | base64 | tr -d '\n/+=' | cut -c1-40)
+			printf '%s="%s"\n' "$var" "$value" >>"$env_file"
+		fi
+	done
+	log_info "Generated database and Redis passwords in /var/www/featherpanel/.env"
+}
+
 setup_host_docker_updater() {
 	local env_file="/var/www/featherpanel/.env"
 	local updater_token=""
@@ -6921,7 +6947,7 @@ import_migration() {
 		max_attempts=30
 		attempt=0
 		while [ $attempt -lt $max_attempts ]; do
-			if docker exec featherpanel_mysql mysql -u root -pfeatherpanel_root -e "SELECT 1" >/dev/null 2>&1; then
+			if docker exec featherpanel_mysql sh -c 'exec mysql -u root -p"$MARIADB_ROOT_PASSWORD" -e "SELECT 1"' >/dev/null 2>&1; then
 				break
 			fi
 			attempt=$((attempt + 1))
@@ -6935,13 +6961,13 @@ import_migration() {
 
 		# Drop and recreate database
 		log_info "Preparing database for import..."
-		docker exec -i featherpanel_mysql mysql -u root -pfeatherpanel_root <<EOF 2>>"$LOG_FILE" || true
+		docker exec -i featherpanel_mysql sh -c 'exec mysql -u root -p"$MARIADB_ROOT_PASSWORD"' <<EOF 2>>"$LOG_FILE" || true
 DROP DATABASE IF EXISTS featherpanel;
 CREATE DATABASE featherpanel;
 EOF
 
 		# Restore database
-		if docker exec -i featherpanel_mysql mysql -u root -pfeatherpanel_root featherpanel <"${TEMP_IMPORT_DIR}/database.sql" 2>>"$LOG_FILE"; then
+		if docker exec -i featherpanel_mysql sh -c 'exec mysql -u root -p"$MARIADB_ROOT_PASSWORD" featherpanel' <"${TEMP_IMPORT_DIR}/database.sql" 2>>"$LOG_FILE"; then
 			log_success "Database imported"
 		else
 			log_error "Failed to import database"
@@ -8382,6 +8408,7 @@ if [ -f /etc/os-release ]; then
 			ensure_env_cloudflare
 		fi
 		ensure_docker_updater_env
+		ensure_database_secrets_env
 		setup_host_docker_updater
 
 		if [ ! -f /var/www/featherpanel/docker-compose.yml ]; then

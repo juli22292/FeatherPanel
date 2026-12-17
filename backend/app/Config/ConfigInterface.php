@@ -444,11 +444,15 @@ interface ConfigInterface
     public const FEATHERPANEL_PREMIUM_FREE_METHOD = 'featherpanel_premium_free_method';
 
     /**
-     * ServerPanel fork activation key. The plaintext key is never stored in the
-     * source; the backend only ships a hash and compares the entered key against
-     * it. Without a matching key the panel stays locked behind the activation gate.
+     * ServerPanel fork activation key (stored encrypted like every setting). Either
+     * a signed per-installation key or the shared legacy key from 1.5.7.7. Without
+     * a valid key the panel stays locked behind the activation gate.
      */
     public const PANEL_LICENSE_KEY = 'panel_license_key';
+    /** Random ID of this installation; activation keys are issued for it. */
+    public const PANEL_INSTALLATION_ID = 'panel_installation_id';
+    /** JSON list of revoked activation key IDs, refreshed from GitHub by cron. */
+    public const PANEL_LICENSE_REVOKED = 'panel_license_revoked';
 
     /**
      * Temp uploads (public file sharing from server file manager via Wings).

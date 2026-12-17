@@ -1,0 +1,4 @@
+{
+    "about": "Revoked activation key IDs. Add a key ID (shown by fp-keys.py issue) or \"legacy\" for the shared 1.5.7.7 key. Panels fetch this file from the main branch once per hour.",
+    "revoked": []
+}

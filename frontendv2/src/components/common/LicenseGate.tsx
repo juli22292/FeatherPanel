@@ -16,20 +16,23 @@ See the LICENSE file or <https://www.gnu.org/licenses/>.
 'use client';
 
 import * as React from 'react';
-import axios, { AxiosError } from 'axios';
+import axios from 'axios';
 import { KeyRound, Loader2, ShieldAlert } from 'lucide-react';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useSession } from '@/contexts/SessionContext';
 import { useTranslation } from '@/contexts/TranslationContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { getApiErrorMessage } from '@/lib/api-errors';
 import Permissions from '@/lib/permissions';
+import type { LicenseStatus } from '@/types/license';
+import InstallationId from '@/components/common/InstallationId';
 
 /**
  * Blocks the whole panel until the fork is activated with a valid key.
  *
- * An administrator (admin.root) gets a key field; everyone else is only told the
- * panel is waiting for activation. The gate stays mounted over the app, so the
+ * An administrator (admin.root) sees the installation ID to request a key for and
+ * a key field; everyone else is only told the panel is waiting for activation. The gate stays mounted over the app, so the
  * underlying pages cannot be reached while the panel is locked.
  */
 export default function LicenseGate() {
@@ -40,18 +43,30 @@ export default function LicenseGate() {
     const [key, setKey] = React.useState('');
     const [submitting, setSubmitting] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
+    const [installationId, setInstallationId] = React.useState<string | null>(null);
 
     // Older backends do not report license_valid; treat them as activated so the
     // gate never blocks a panel that has no activation concept at all.
     const licensed = core?.license_valid !== false;
+    const isAdmin = !!user && hasPermission(Permissions.ADMIN_ROOT);
+    const showGate = !licensed && !isLoading && !!user;
+
+    // The administrator needs the installation ID to request a key for this panel.
+    React.useEffect(() => {
+        if (!showGate || !isAdmin) return;
+        const controller = new AbortController();
+        axios
+            .get<{ data: LicenseStatus }>('/api/admin/license', { signal: controller.signal })
+            .then(({ data }) => setInstallationId(data.data.installation_id))
+            .catch(() => undefined);
+        return () => controller.abort();
+    }, [showGate, isAdmin]);
 
     // Wait for the session to settle, and let logged-out visitors reach the login
     // screen. The gate only matters once someone is actually in the panel.
-    if (licensed || isLoading || !user) {
+    if (!showGate) {
         return null;
     }
-
-    const isAdmin = hasPermission(Permissions.ADMIN_ROOT);
 
     const activate = async () => {
         const trimmed = key.trim();
@@ -67,8 +82,7 @@ export default function LicenseGate() {
             }
             setError(t('license.invalidKey'));
         } catch (err) {
-            const status = (err as AxiosError)?.response?.status;
-            setError(status === 422 ? t('license.invalidKey') : t('license.activationFailed'));
+            setError(getApiErrorMessage(err, t, 'license.activationFailed'));
         } finally {
             setSubmitting(false);
         }
@@ -90,6 +104,12 @@ export default function LicenseGate() {
                     <>
                         <h2 className='text-xl font-bold'>{t('license.adminTitle')}</h2>
                         <p className='text-muted-foreground mt-2 text-sm'>{t('license.adminDescription')}</p>
+
+                        {installationId && (
+                            <div className='mt-5'>
+                                <InstallationId id={installationId} />
+                            </div>
+                        )}
 
                         <div className='mt-5 space-y-2'>
                             <Input

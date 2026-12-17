@@ -9,6 +9,7 @@ can be installed, using the existing Compose project and its persistent data.
 from __future__ import annotations
 
 import argparse
+import base64
 import fcntl
 import hashlib
 import hmac
@@ -37,6 +38,102 @@ VERSION_PATTERN = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")
 RECORD_ID = re.compile(r"^[a-f0-9]{32}$")
 VOLUME_NAME = re.compile(r"^featherpanel_[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 INSTALLED_VERSION_PATTERN = re.compile(r"define\('APP_VERSION',\s*'(v\d+\.\d+\.\d+(?:\.\d+)?)'\)")
+
+# Ed25519 public key (hex) of the release owner. The release workflow signs a
+# SHA256SUMS manifest of the release assets with the matching private key, which
+# never leaves the owner's PC and the RELEASE_SIGNING_KEY GitHub secret. When it is
+# set, an update is installed only if that signature and every listed checksum
+# match, so a release cannot be swapped by someone who only controls GitHub
+# downloads. See deploy/signing/README.md.
+RELEASE_PUBLIC_KEY = ""
+MANIFEST_NAME = "SHA256SUMS"
+SIGNATURE_NAME = "SHA256SUMS.sig"
+MAX_MANIFEST_SIZE = 64 * 1024
+
+
+# Ed25519 signature verification (RFC 8032), kept in this file so the host
+# updater stays a single script without third-party packages. Same code as
+# deploy/signing/ed25519.py; a unit test checks that both agree.
+_ED_P = 2**255 - 19
+_ED_L = 2**252 + 27742317777372353535851937790883648493
+_ED_D = -121665 * pow(121666, _ED_P - 2, _ED_P) % _ED_P
+_ED_SQRT_M1 = pow(2, (_ED_P - 1) // 4, _ED_P)
+
+
+def _ed_add(a, b):
+    pa = (a[1] - a[0]) * (b[1] - b[0]) % _ED_P
+    pb = (a[1] + a[0]) * (b[1] + b[0]) % _ED_P
+    pc = 2 * a[3] * b[3] * _ED_D % _ED_P
+    pd = 2 * a[2] * b[2] % _ED_P
+    e, f, g, h = pb - pa, pd - pc, pd + pc, pb + pa
+    return (e * f % _ED_P, g * h % _ED_P, f * g % _ED_P, e * h % _ED_P)
+
+
+def _ed_mul(scalar: int, point):
+    result = (0, 1, 1, 0)
+    while scalar > 0:
+        if scalar & 1:
+            result = _ed_add(result, point)
+        point = _ed_add(point, point)
+        scalar >>= 1
+    return result
+
+
+def _ed_point(data: bytes):
+    if len(data) != 32:
+        return None
+    y = int.from_bytes(data, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    if y >= _ED_P:
+        return None
+    x2 = (y * y - 1) * pow(_ED_D * y * y + 1, _ED_P - 2, _ED_P)
+    if x2 == 0:
+        if sign:
+            return None
+        x = 0
+    else:
+        x = pow(x2, (_ED_P + 3) // 8, _ED_P)
+        if (x * x - x2) % _ED_P:
+            x = x * _ED_SQRT_M1 % _ED_P
+        if (x * x - x2) % _ED_P:
+            return None
+        if (x & 1) != sign:
+            x = _ED_P - x
+    return (x, y, 1, x * y % _ED_P)
+
+
+_ED_B = _ed_point((4 * pow(5, _ED_P - 2, _ED_P) % _ED_P).to_bytes(32, "little"))
+
+
+def ed25519_verify(public: bytes, message: bytes, signature: bytes) -> bool:
+    if len(public) != 32 or len(signature) != 64:
+        return False
+    point_a, point_r = _ed_point(public), _ed_point(signature[:32])
+    s = int.from_bytes(signature[32:], "little")
+    if point_a is None or point_r is None or s >= _ED_L:
+        return False
+    h = int.from_bytes(hashlib.sha512(signature[:32] + public + message).digest(), "little") % _ED_L
+    left, right = _ed_mul(s, _ED_B), _ed_add(point_r, _ed_mul(h, point_a))
+    return (left[0] * right[2] - right[0] * left[2]) % _ED_P == 0 and (left[1] * right[2] - right[1] * left[2]) % _ED_P == 0
+
+
+def verify_manifest(manifest: bytes, signature_text: bytes, public_hex: str) -> dict[str, str]:
+    """Return {file name: sha256 hex} from a manifest whose signature is valid."""
+    try:
+        signature = base64.b64decode(signature_text.strip(), validate=True)
+        public = bytes.fromhex(public_hex)
+    except ValueError as error:
+        raise RuntimeError("The release signature is malformed") from error
+    if not ed25519_verify(public, manifest, signature):
+        raise RuntimeError("The release signature does not match the release owner's key")
+    digests = {}
+    for line in manifest.decode("utf-8").splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9._-]+)", line)
+        if not match or match.group(2) in digests:
+            raise RuntimeError("The signed release manifest is malformed")
+        digests[match.group(2)] = match.group(1)
+    return digests
 
 
 def run(command: list[str], *, env: dict[str, str] | None = None, output=None) -> str:
@@ -134,12 +231,19 @@ class Updater:
                     or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(asset.get("digest")))):
                 raise RuntimeError(f"The release is missing a valid Docker image archive: {name}")
 
+        signed = self.signed_digests(tag, release) if RELEASE_PUBLIC_KEY else None
+        if signed is not None:
+            for name in names:
+                if "sha256:" + signed.get(name, "") != assets[name]["digest"]:
+                    raise RuntimeError(f"The signed release manifest does not match the published archive: {name}")
+
         with tempfile.TemporaryDirectory(prefix="release-images-", dir=self.backup_root) as directory:
             for name, service in names.items():
                 asset = assets[name]
                 path = Path(directory) / name
                 url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
-                self.download_image(url, path, asset["size"], asset["digest"])
+                digest = "sha256:" + signed[name] if signed is not None else asset["digest"]
+                self.download_image(url, path, asset["size"], digest)
                 expected = f"ghcr.io/juli22292/featherpanel-{service}:{tag}"
                 with tarfile.open(path, "r:gz") as archive:
                     entry = archive.getmember("manifest.json")
@@ -153,6 +257,20 @@ class Updater:
                 run(["docker", "load", "--input", str(path)])
                 run(["docker", "image", "inspect", expected])
                 path.unlink()
+
+    @staticmethod
+    def signed_digests(tag: str, release: dict) -> dict[str, str]:
+        available = {asset.get("name") for asset in release.get("assets", []) if isinstance(asset, dict)}
+        if MANIFEST_NAME not in available or SIGNATURE_NAME not in available:
+            raise RuntimeError("The release is not signed; it is not installed")
+        files = {}
+        for name in (MANIFEST_NAME, SIGNATURE_NAME):
+            url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
+            with urllib.request.urlopen(url, timeout=30) as response:
+                files[name] = response.read(MAX_MANIFEST_SIZE + 1)
+            if len(files[name]) > MAX_MANIFEST_SIZE:
+                raise RuntimeError(f"The release file {name} is too large")
+        return verify_manifest(files[MANIFEST_NAME], files[SIGNATURE_NAME], RELEASE_PUBLIC_KEY)
 
     @staticmethod
     def download_image(url: str, path: Path, size: int, digest: str) -> None:

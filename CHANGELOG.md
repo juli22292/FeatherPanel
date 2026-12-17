@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.5.7.8 (ServerPanel)
+
+- Issue a separate activation key for each panel, bound to its installation ID and signed with the owner's key. Keys can expire and can be revoked without an update. The shared key from 1.5.7.7 keeps working until it is replaced or revoked.
+- Add System > Activation with the status, installation ID and key details, and `php cli license` to show the installation ID and activate from the server shell.
+- Install only signed releases with the host updater. The release workflow signs a checksum list of all assets and runs the full CI before every release, also when started by hand.
+- Generate random database and Redis passwords for new installations and remove the tracked demo `.env` files.
+
 ## v1.5.7.7 (ServerPanel)
 
 - Require a valid activation key before the panel can be used. Administrators can enter the key directly in the panel; other users see a short notice until it is activated.

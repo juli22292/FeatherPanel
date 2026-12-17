@@ -28,7 +28,7 @@ final class LicenseController
 {
     public function status(): Response
     {
-        return ApiResponse::success(['valid' => PanelLicense::isValid()], 'License status', 200);
+        return ApiResponse::success(PanelLicense::status(), 'License status', 200);
     }
 
     public function activate(Request $request): Response
@@ -39,10 +39,17 @@ final class LicenseController
             return ApiResponse::error('An activation key is required', 'LICENSE_KEY_REQUIRED', 400);
         }
 
-        if (!PanelLicense::activate($key)) {
-            return ApiResponse::error('The activation key is not valid', 'LICENSE_KEY_INVALID', 422);
+        $result = PanelLicense::activate($key);
+        if (!$result['valid']) {
+            $codes = [
+                'other_installation' => 'LICENSE_KEY_OTHER_INSTALLATION',
+                'expired' => 'LICENSE_KEY_EXPIRED',
+                'revoked' => 'LICENSE_KEY_REVOKED',
+            ];
+
+            return ApiResponse::error('The activation key is not valid', $codes[$result['reason']] ?? 'LICENSE_KEY_INVALID', 422);
         }
 
-        return ApiResponse::success(['valid' => true], 'Panel activated', 200);
+        return ApiResponse::success(PanelLicense::status(), 'Panel activated', 200);
     }
 }

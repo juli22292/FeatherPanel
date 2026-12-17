@@ -40,6 +40,8 @@ backend/tests/*
 !backend/tests/ReverseProxyEdgeAddressReportTest.php
 !backend/tests/SubdomainDnsRecordTest.php
 !backend/tests/PterodactylImporterControllerTest.php
+!backend/tests/License/
+!backend/tests/License/*.php
 !backend/tests/Backup/
 !backend/tests/Backup/*.php
 !backend/tests/Telemetry/
@@ -80,3 +82,7 @@ cli/bin/
 cli/obj/
 cli/publish/
 cli/dist/
+
+# Local environment files hold passwords; only the *.example files are tracked.
+/.env
+deploy/demo/.env

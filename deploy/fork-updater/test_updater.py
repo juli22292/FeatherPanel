@@ -1,3 +1,4 @@
+import base64
 import importlib.util
 import hashlib
 import io
@@ -13,6 +14,31 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("fork_updater", Path(__file__).with_name("updater.py"))
 updater = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(updater)
+
+signing_spec = importlib.util.spec_from_file_location(
+    "fork_signing", Path(__file__).resolve().parent.parent / "signing" / "ed25519.py")
+signing = importlib.util.module_from_spec(signing_spec)
+signing_spec.loader.exec_module(signing)
+
+
+def release_fixture(tag):
+    assets, downloads, expected_tags, manifest_lines = [], [], [], []
+    for service in updater.SERVICES:
+        name = f"featherpanel-{service}-linux-amd64-{tag}.tar.gz"
+        image = f"ghcr.io/juli22292/featherpanel-{service}:{tag}"
+        expected_tags.append(image)
+        manifest = json.dumps([{"RepoTags": [image]}]).encode()
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as archive:
+            entry = tarfile.TarInfo("manifest.json")
+            entry.size = len(manifest)
+            archive.addfile(entry, io.BytesIO(manifest))
+        contents = data.getvalue()
+        digest = hashlib.sha256(contents).hexdigest()
+        assets.append({"name": name, "state": "uploaded", "size": len(contents), "digest": "sha256:" + digest})
+        downloads.append(contents)
+        manifest_lines.append(f"{digest}  {name}\n")
+    return assets, downloads, expected_tags, "".join(sorted(manifest_lines, key=lambda l: l.split()[1])).encode()
 
 
 class ForkUpdaterTests(unittest.TestCase):
@@ -181,6 +207,73 @@ class ForkUpdaterTests(unittest.TestCase):
                     self.assertEqual([cmd[3] for cmd in commands if cmd[1:3] == ["image", "inspect"]], expected_tags)
                     self.assertEqual(sum(cmd[1] == "load" for cmd in commands), len(expected_tags))
         self.assertEqual(list(self.instance.backup_root.iterdir()), [])
+
+    def signed_release(self, tag, seed, manifest_override=None):
+        assets, downloads, expected_tags, manifest = release_fixture(tag)
+        manifest = manifest_override if manifest_override is not None else manifest
+        signature = base64.b64encode(signing.sign(seed, manifest))
+        assets += [{"name": "SHA256SUMS", "state": "uploaded", "size": len(manifest)},
+                   {"name": "SHA256SUMS.sig", "state": "uploaded", "size": len(signature)}]
+        release = {"tag_name": tag, "draft": False, "prerelease": False, "assets": assets}
+        responses = [io.BytesIO(json.dumps(release).encode()), io.BytesIO(manifest), io.BytesIO(signature),
+                     *[io.BytesIO(item) for item in downloads]]
+        return responses, expected_tags
+
+    def test_signed_release_is_installed_when_the_signature_matches(self):
+        self.instance.backup_root.mkdir()
+        seed = bytes(range(32))
+        responses, expected_tags = self.signed_release("v1.5.7.8", seed)
+        with patch.object(updater, "RELEASE_PUBLIC_KEY", signing.public_key(seed).hex()), \
+                patch.object(updater.platform, "machine", return_value="x86_64"), \
+                patch.object(updater.urllib.request, "urlopen", side_effect=responses), \
+                patch.object(updater, "run") as run:
+            self.instance.load_release_images("v1.5.7.8")
+            loaded = [call.args[0][3] for call in run.call_args_list if call.args[0][1:3] == ["image", "inspect"]]
+            self.assertEqual(loaded, expected_tags)
+
+    def test_release_signed_with_another_key_is_refused(self):
+        self.instance.backup_root.mkdir()
+        responses, _ = self.signed_release("v1.5.7.8", bytes(32))
+        with patch.object(updater, "RELEASE_PUBLIC_KEY", signing.public_key(bytes(range(32))).hex()), \
+                patch.object(updater.platform, "machine", return_value="x86_64"), \
+                patch.object(updater.urllib.request, "urlopen", side_effect=responses), \
+                patch.object(updater, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "signature does not match"):
+                self.instance.load_release_images("v1.5.7.8")
+            run.assert_not_called()
+
+    def test_signed_manifest_must_list_the_published_archives(self):
+        self.instance.backup_root.mkdir()
+        seed = bytes(range(32))
+        other = ("0" * 64 + "  featherpanel-backend-linux-amd64-v1.5.7.8.tar.gz\n").encode()
+        responses, _ = self.signed_release("v1.5.7.8", seed, manifest_override=other)
+        with patch.object(updater, "RELEASE_PUBLIC_KEY", signing.public_key(seed).hex()), \
+                patch.object(updater.platform, "machine", return_value="x86_64"), \
+                patch.object(updater.urllib.request, "urlopen", side_effect=responses), \
+                patch.object(updater, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "does not match the published archive"):
+                self.instance.load_release_images("v1.5.7.8")
+            run.assert_not_called()
+
+    def test_unsigned_release_is_refused_once_a_key_is_configured(self):
+        self.instance.backup_root.mkdir()
+        assets, _, _, _ = release_fixture("v1.5.7.8")
+        release = {"tag_name": "v1.5.7.8", "draft": False, "prerelease": False, "assets": assets}
+        with patch.object(updater, "RELEASE_PUBLIC_KEY", signing.public_key(bytes(range(32))).hex()), \
+                patch.object(updater.platform, "machine", return_value="x86_64"), \
+                patch.object(updater.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(release).encode())):
+            with self.assertRaisesRegex(RuntimeError, "not signed"):
+                self.instance.load_release_images("v1.5.7.8")
+
+    def test_inline_verifier_matches_the_signing_module_and_rfc8032(self):
+        seed = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+        public = signing.public_key(seed)
+        self.assertEqual(public.hex(), "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        signature = signing.sign(seed, b"")
+        self.assertTrue(signature.hex().startswith("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"))
+        self.assertTrue(updater.ed25519_verify(public, b"", signature))
+        self.assertFalse(updater.ed25519_verify(public, b"x", signature))
+        self.assertFalse(updater.ed25519_verify(public, b"", signature[:63] + bytes([signature[63] ^ 1])))
 
     def test_corrupted_release_download_fails_the_hash_check(self):
         with patch.object(updater.urllib.request, "urlopen", return_value=io.BytesIO(b"wrong")):

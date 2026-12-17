@@ -1,7 +1,7 @@
 {
     "license": {
         "adminTitle": "Panel-Aktivierung erforderlich",
-        "adminDescription": "Dieses Panel benötigt einen gültigen Aktivierungsschlüssel, um fortzufahren. Gib deinen Schlüssel ein, um es freizuschalten.",
+        "adminDescription": "Dieses Panel benötigt einen gültigen Aktivierungsschlüssel. Schicke die Installations-ID unten an deinen Anbieter, um einen Schlüssel für dieses Panel zu erhalten.",
         "keyPlaceholder": "Aktivierungsschlüssel eingeben",
         "activate": "Panel aktivieren",
         "activating": "Wird aktiviert…",
@@ -9,7 +9,35 @@
         "activationFailed": "Aktivierung fehlgeschlagen. Bitte versuche es erneut.",
         "userTitle": "Panel vorübergehend nicht verfügbar",
         "userDescription": "Dieses Panel hat aktuell keinen funktionierenden Aktivierungsschlüssel.",
-        "userWaiting": "Bitte warte einen kleinen Moment, das wird gerade behoben."
+        "userWaiting": "Bitte warte einen kleinen Moment, das wird gerade behoben.",
+        "installationId": "Installations-ID",
+        "installationHint": "Aktivierungsschlüssel werden für diese ID ausgestellt und funktionieren nur in diesem Panel.",
+        "copyId": "ID kopieren",
+        "pageTitle": "Aktivierung",
+        "pageDescription": "Aktivierungsschlüssel und Installations-ID dieses Panels.",
+        "statusTitle": "Status",
+        "statusActive": "Aktiviert",
+        "statusInactive": "Nicht aktiviert",
+        "typeSigned": "Schlüssel für diese Installation",
+        "typeLegacy": "Gemeinsamer Schlüssel aus 1.5.7.7",
+        "legacyWarning": "Dieses Panel nutzt noch den gemeinsamen Schlüssel aus Version 1.5.7.7. Fordere einen Schlüssel für die Installations-ID oben an und trage ihn unten ein.",
+        "keyId": "Schlüssel-ID",
+        "issuedTo": "Ausgestellt für",
+        "issuedAt": "Ausgestellt am",
+        "validUntil": "Gültig bis",
+        "noExpiry": "Unbegrenzt",
+        "replaceTitle": "Schlüssel eintragen",
+        "replaceDescription": "Ein neuer Schlüssel ersetzt den aktuellen erst, wenn er gültig ist.",
+        "save": "Schlüssel speichern",
+        "saved": "Aktivierungsschlüssel gespeichert.",
+        "loadFailed": "Der Aktivierungsstatus konnte nicht geladen werden.",
+        "reasons": {
+            "missing": "Es wurde noch kein Schlüssel eingetragen.",
+            "invalid": "Der gespeicherte Schlüssel ist nicht gültig.",
+            "other_installation": "Der gespeicherte Schlüssel wurde für eine andere Installation ausgestellt.",
+            "expired": "Der gespeicherte Schlüssel ist abgelaufen.",
+            "revoked": "Der gespeicherte Schlüssel wurde gesperrt."
+        }
     },
     "chatbot": {
         "toolApproval": {
@@ -50,7 +78,10 @@
             "PANEL_RESTORE_UNAVAILABLE": "Der Updater konnte die Wiederherstellung nicht starten. Prüfe die aktuelle Sicherung und versuche es erneut.",
             "LICENSE_KEY_REQUIRED": "Es wird ein Aktivierungsschlüssel benötigt.",
             "LICENSE_KEY_INVALID": "Dieser Aktivierungsschlüssel ist nicht gültig.",
-            "LICENSE_REQUIRED": "Dieses Panel wurde nicht aktiviert."
+            "LICENSE_REQUIRED": "Dieses Panel wurde nicht aktiviert.",
+            "LICENSE_KEY_OTHER_INSTALLATION": "Dieser Schlüssel wurde für eine andere Installation ausgestellt.",
+            "LICENSE_KEY_EXPIRED": "Dieser Aktivierungsschlüssel ist abgelaufen.",
+            "LICENSE_KEY_REVOKED": "Dieser Aktivierungsschlüssel wurde gesperrt."
         }
     },
     "serverpanel_update_history": {
