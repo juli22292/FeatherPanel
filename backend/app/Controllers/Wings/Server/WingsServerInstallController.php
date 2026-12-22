@@ -21,6 +21,7 @@ use App\Chat\Node;
 use App\Chat\Spell;
 use App\Chat\Server;
 use App\Helpers\ApiResponse;
+use App\Chat\MinecraftInstall;
 use OpenApi\Attributes as OA;
 use App\Plugins\Events\Events\WingsEvent;
 use Symfony\Component\HttpFoundation\Request;
@@ -147,6 +148,9 @@ class WingsServerInstallController
             'script' => $script,
         ];
 
+        // A built-in Minecraft tool asked for this installation and brings its own script.
+        $installConfig = MinecraftInstall::claim((int) $server['id']) ?? $installConfig;
+
         // Emit event
         global $eventManager;
         $eventManager->emit(
@@ -247,7 +251,13 @@ class WingsServerInstallController
                 [\App\Chat\ServerBackupRestore::STATUS_RUNNING]
             ) !== null;
 
-            $status = self::resolvePostInstallStatus($server, $successful, $backupRestoreRunning);
+            // The server itself was fine before a Minecraft tool changed it; the tool shows its own result.
+            $toolInstall = MinecraftInstall::finish((int) $server['id']);
+            if ($successful && !$toolInstall) {
+                MinecraftInstall::supersede((int) $server['id']);
+            }
+
+            $status = self::resolvePostInstallStatus($server, $successful || $toolInstall, $backupRestoreRunning);
 
             // Update server status and installed_at timestamp
             Server::updateServerInstallationStatus($server['id'], $status, $installedAt);

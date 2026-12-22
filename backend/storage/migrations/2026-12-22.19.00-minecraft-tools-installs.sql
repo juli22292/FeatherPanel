@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS `featherpanel_minecraft_installs` (
 	`version_name` VARCHAR(255) NOT NULL,
 	`minecraft_version` VARCHAR(50) NOT NULL DEFAULT '',
 	`loader` VARCHAR(50) NOT NULL DEFAULT '',
-	`status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending, installing, finished, installed, failed or removed',
+	`status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending, installing, finished, installed, failed, replaced or removed',
 	`error` VARCHAR(500) NULL DEFAULT NULL,
 	`plan` LONGTEXT NULL DEFAULT NULL COMMENT 'Install container of a running job',
 	`files` LONGTEXT NULL DEFAULT NULL COMMENT 'JSON list of the downloaded files',

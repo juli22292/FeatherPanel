@@ -267,4 +267,50 @@ final class MinecraftTools
 
         return $name;
     }
+
+    /** server.properties with other values. Characters outside ASCII are escaped, which every version reads. */
+    public static function withProperties(string $content, array $values): string
+    {
+        $lines = $content === '' ? [] : preg_split('/\R/', rtrim($content));
+        foreach ($values as $key => $value) {
+            $utf16 = array_values(unpack('n*', mb_convert_encoding((string) $value, 'UTF-16BE', 'UTF-8')) ?: []);
+            $line = $key . '=';
+            foreach ($utf16 as $unit) {
+                $line .= match (true) {
+                    $unit === 10 => '\n',
+                    $unit === 92 => '\\\\',
+                    $unit < 32 => '',
+                    $unit > 126 => sprintf('\u%04X', $unit),
+                    default => chr($unit),
+                };
+            }
+            $position = null;
+            foreach ($lines as $index => $existing) {
+                if (preg_match('/^\s*' . preg_quote($key, '/') . '\s*[=:]/', $existing) === 1) {
+                    $position = $index;
+                    break;
+                }
+            }
+            $position === null ? $lines[] = $line : $lines[$position] = $line;
+        }
+
+        return implode("\n", $lines) . "\n";
+    }
+
+    /** Text of a value in server.properties, with its escapes resolved. */
+    public static function propertyValue(string $value): string
+    {
+        $value = preg_replace_callback(
+            '/(?:\\\\u[0-9A-Fa-f]{4})+/',
+            static fn (array $match): string => mb_convert_encoding(pack('H*', str_replace('\u', '', $match[0])), 'UTF-8', 'UTF-16BE'),
+            $value,
+        ) ?? $value;
+
+        return preg_replace_callback('/\\\\(.)/us', static fn (array $match): string => match ($match[1]) {
+            'n' => "\n",
+            't' => "\t",
+            'r' => '',
+            default => $match[1],
+        }, $value) ?? $value;
+    }
 }

@@ -524,7 +524,7 @@ class PlayerStatusService
      *
      * @return string The resolved IP/hostname to query
      */
-    private static function resolveQueryIp(string $allocationIp, array $server): string
+    public static function resolveQueryIp(string $allocationIp, array $server): string
     {
         // If the IP is not a wildcard, use it directly
         if ($allocationIp !== '0.0.0.0' && $allocationIp !== '') {

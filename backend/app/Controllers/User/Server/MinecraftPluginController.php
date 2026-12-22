@@ -542,18 +542,6 @@ class MinecraftPluginController
         return $record !== null && $record['server_uuid'] === $server['uuidShort'] ? $record : null;
     }
 
-    private static function text(Request $request, string $key, int $max): string
-    {
-        return self::field($request->query->all(), $key, $max);
-    }
-
-    private static function field(mixed $source, string $key, int $max): string
-    {
-        $value = is_array($source) ? ($source[$key] ?? '') : '';
-
-        return is_string($value) ? mb_substr(trim($value), 0, $max) : '';
-    }
-
     private static function unknownProvider(): Response
     {
         return ApiResponse::error('This plugin source is not available', 'PLUGIN_SOURCE_UNAVAILABLE', 400);

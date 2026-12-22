@@ -110,6 +110,12 @@ final class MinecraftInstall
         return $statement->rowCount() > 0;
     }
 
+    /** The server was reinstalled from its spell: what the tools installed is gone. */
+    public static function supersede(int $serverId): void
+    {
+        Database::getPdoConnection()->prepare('UPDATE ' . self::$table . " SET status = 'replaced' WHERE server_id = :server AND status = 'installed'")->execute(['server' => $serverId]);
+    }
+
     /** @return list<array> */
     private static function fetch(string $where, array $params, string $extra = ''): array
     {
