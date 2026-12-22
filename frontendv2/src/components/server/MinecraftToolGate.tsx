@@ -24,11 +24,11 @@ import { PageLoading } from '@/components/featherui/PageLoading';
 import { useTranslation } from '@/contexts/TranslationContext';
 import { useServerPermissions } from '@/hooks/useServerPermissions';
 import { safeBack } from '@/lib/safe-back';
-import type { MinecraftToolAccess } from '@/types/server';
+import type { MinecraftTool } from '@/lib/minecraftTools';
 
 interface MinecraftToolGateProps {
     uuidShort: string;
-    tool: keyof MinecraftToolAccess;
+    tool: MinecraftTool;
     icon: LucideIcon;
     children: ReactNode;
 }

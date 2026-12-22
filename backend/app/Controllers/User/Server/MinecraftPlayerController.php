@@ -146,7 +146,7 @@ class MinecraftPlayerController
         }
         $uuid = strtolower(self::text($request, 'uuid', 36));
         if (preg_match(self::UUID, $uuid) !== 1) {
-            return ApiResponse::error('Unknown player', 'PLAYER_INVALID', 400);
+            return ApiResponse::error('Enter a valid player name', 'PLAYER_INVALID', 400);
         }
 
         try {

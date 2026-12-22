@@ -122,8 +122,7 @@ class MinecraftModpackController
         } catch (ProviderException $e) {
             $this->failed($e, 'Could not prepare the modpack', 'MODPACK_INSTALL_FAILED');
 
-            // These messages say what is wrong with the modpack.
-            return ApiResponse::error($e->getMessage(), 'MODPACK_NOT_INSTALLABLE', 422);
+            return ApiResponse::error('This version cannot be installed automatically. Try another version or download it from its website', 'MODPACK_NOT_INSTALLABLE', 422);
         } catch (\Throwable $e) {
             return $this->failed($e, 'Could not start the installation of the modpack', 'MODPACK_INSTALL_FAILED');
         }

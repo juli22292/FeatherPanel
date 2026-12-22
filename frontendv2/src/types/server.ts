@@ -15,6 +15,7 @@ by the Free Software Foundation, either version 3 of the License, or
 See the LICENSE file or <https://www.gnu.org/licenses/>.
 */
 
+import type { MinecraftTool } from '@/lib/minecraftTools';
 import type { DaemonCapabilitiesMap } from '@/lib/daemonCapabilities';
 
 export interface ServerOwner {
@@ -138,10 +139,7 @@ export interface ServerRuntimeInfo {
 }
 
 /** Built-in Minecraft tools this server may use (admin settings plus the spell). */
-export interface MinecraftToolAccess {
-    plugins: boolean;
-    datapacks: boolean;
-}
+export type MinecraftToolAccess = Partial<Record<MinecraftTool, boolean>>;
 
 export interface Server {
     proxy_spell_allowed?: boolean;

@@ -21,7 +21,6 @@ import type { ComponentType, ReactNode } from 'react';
 import {
     Archive,
     ArrowRightLeft,
-    Blocks,
     Calendar,
     ChevronRight,
     Clock,
@@ -30,7 +29,6 @@ import {
     Folder,
     Globe,
     Network,
-    PackagePlus,
     PlayCircle,
     Settings,
     ShieldCheck,
@@ -42,6 +40,7 @@ import {
 } from 'lucide-react';
 import { useServer } from '@/contexts/ServerContext';
 import { useTranslation } from '@/contexts/TranslationContext';
+import { MINECRAFT_TOOL_PAGES } from '@/lib/minecraftTools';
 import { cn } from '@/lib/utils';
 import { NavigationHubTabs } from '@/components/layout/NavigationHubTabs';
 
@@ -62,15 +61,13 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
     proxy: ArrowRightLeft,
     fastdl: Download,
     subdomains: Globe,
-    'minecraft-plugins': Blocks,
-    'minecraft-datapacks': PackagePlus,
+    ...Object.fromEntries(MINECRAFT_TOOL_PAGES.map((tool) => [tool.slug, tool.icon])),
 };
 
 /** Translation keys of the sidebar labels, for the section crumb on nested pages. */
 const SECTION_LABEL_KEYS: Record<string, string> = {
     'lifecycle-hooks': 'lifecycleHooks',
-    'minecraft-plugins': 'minecraftPlugins',
-    'minecraft-datapacks': 'minecraftDatapacks',
+    ...Object.fromEntries(MINECRAFT_TOOL_PAGES.map((tool) => [tool.slug, tool.label.replace('navigation.items.', '')])),
 };
 
 export interface ServerPageCrumb {

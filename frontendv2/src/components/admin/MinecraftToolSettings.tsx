@@ -17,7 +17,7 @@ See the LICENSE file or <https://www.gnu.org/licenses/>.
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import axios from 'axios';
-import { AlertTriangle, Blocks, Globe, PackagePlus, Server } from 'lucide-react';
+import { AlertTriangle, Globe, Server } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/featherui/Button';
 import { ErrorState } from '@/components/featherui/ErrorState';
@@ -31,10 +31,9 @@ import { Switch } from '@/components/ui/switch';
 import { useSession } from '@/contexts/SessionContext';
 import { useTranslation } from '@/contexts/TranslationContext';
 import { getApiErrorMessage } from '@/lib/api-errors';
-import { pluginSourceName } from '@/lib/minecraftTools';
+import { minecraftToolPage, pluginSourceName, type MinecraftTool } from '@/lib/minecraftTools';
 import Permissions from '@/lib/permissions';
 
-type Tool = 'plugins' | 'datapacks';
 type SpellMode = 'auto' | 'all' | 'selected';
 
 interface ToolSettings {
@@ -45,27 +44,28 @@ interface ToolSettings {
 }
 
 interface ToolsResponse {
-    settings: Record<Tool, ToolSettings>;
+    settings: Record<MinecraftTool, ToolSettings>;
     spells: { id: number; name: string; minecraft: boolean }[];
-    providers: string[];
+    /** Sources by tool; tools without a choice are missing. */
+    providers: Partial<Record<MinecraftTool, string[]>>;
     curseforge_key_set: boolean;
     legacy_addons: string[];
 }
 
 const ENDPOINT = '/api/admin/minecraft-tools';
-const LEGACY_ADDON: Record<Tool, string> = {
+const LEGACY_ADDON: Partial<Record<MinecraftTool, string>> = {
     plugins: 'minecraftpluginmanger',
     datapacks: 'minecraftdatapackinstaller',
 };
 
 const toggle = <T,>(list: T[], value: T, on: boolean) => (on ? [...list, value] : list.filter((v) => v !== value));
 
-/** Admin settings of one built-in Minecraft tool: on/off, its servers and (plugin manager) its sources. */
-export function MinecraftToolSettings({ tool }: { tool: Tool }) {
+/** Admin settings of one built-in Minecraft tool: on/off, its servers and (where there is a choice) its sources. */
+export function MinecraftToolSettings({ tool }: { tool: MinecraftTool }) {
     const { t } = useTranslation();
     const { hasPermission } = useSession();
     const canEdit = hasPermission(Permissions.ADMIN_SETTINGS_EDIT) || hasPermission(Permissions.ADMIN_ROOT);
-    const isPlugins = tool === 'plugins';
+    const page = minecraftToolPage(tool);
 
     const [data, setData] = useState<ToolsResponse | null>(null);
     const [form, setForm] = useState<ToolSettings | null>(null);
@@ -90,6 +90,9 @@ export function MinecraftToolSettings({ tool }: { tool: Tool }) {
         void load();
     }, [load]);
 
+    const sources = data?.providers[tool];
+    const legacyAddon = LEGACY_ADDON[tool];
+
     const change = (patch: Partial<ToolSettings>) =>
         setForm((current) => (current ? { ...current, ...patch } : current));
 
@@ -107,7 +110,7 @@ export function MinecraftToolSettings({ tool }: { tool: Tool }) {
                 data: Pick<ToolsResponse, 'settings' | 'curseforge_key_set'>;
             }>(`${ENDPOINT}/${tool}`, {
                 ...form,
-                ...(isPlugins && key !== undefined ? { curseforge_api_key: key } : {}),
+                ...(sources && key !== undefined ? { curseforge_api_key: key } : {}),
             });
             setForm(response.data.settings[tool]);
             setData((current) => (current ? { ...current, ...response.data } : current));
@@ -121,19 +124,7 @@ export function MinecraftToolSettings({ tool }: { tool: Tool }) {
         }
     }
 
-    const header = (
-        <PageHeader
-            title={t(
-                isPlugins
-                    ? 'navigation.items.minecraftPluginManagerSettings'
-                    : 'navigation.items.minecraftDatapackSettings',
-            )}
-            description={t(
-                isPlugins ? 'minecraftTools.admin.pluginsDescription' : 'minecraftTools.admin.datapacksDescription',
-            )}
-            icon={isPlugins ? Blocks : PackagePlus}
-        />
-    );
+    const header = <PageHeader title={t(page.adminLabel)} description={t(page.adminDescription)} icon={page.icon} />;
 
     if (loadError) {
         return (
@@ -160,7 +151,7 @@ export function MinecraftToolSettings({ tool }: { tool: Tool }) {
         <div className='space-y-6'>
             {header}
 
-            {data.legacy_addons.includes(LEGACY_ADDON[tool]) && (
+            {legacyAddon && data.legacy_addons.includes(legacyAddon) && (
                 <div className='flex items-start gap-3 rounded-lg border border-amber-500/25 bg-amber-500/10 p-4 text-sm'>
                     <AlertTriangle className='mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400' aria-hidden />
                     <p>{t('minecraftTools.admin.legacy')}</p>
@@ -233,7 +224,7 @@ export function MinecraftToolSettings({ tool }: { tool: Tool }) {
                     </div>
                 </PageCard>
 
-                {isPlugins && (
+                {sources && (
                     <PageCard
                         title={t('minecraftTools.admin.sources')}
                         description={t('minecraftTools.admin.sourcesHint')}
@@ -241,7 +232,7 @@ export function MinecraftToolSettings({ tool }: { tool: Tool }) {
                     >
                         <div className='space-y-5'>
                             <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>
-                                {data.providers.map((provider) => (
+                                {sources.map((provider) => (
                                     <label key={provider} className='flex items-center gap-2 text-sm font-medium'>
                                         <Checkbox
                                             aria-label={pluginSourceName(provider)}

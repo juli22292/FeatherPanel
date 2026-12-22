@@ -18,6 +18,7 @@ import { NavigationItem } from '@/types/navigation';
 import { applyModulesToNavigation } from '@/lib/modules';
 import type { AppSettings } from '@/types/settings';
 import type { MinecraftToolAccess } from '@/types/server';
+import { MINECRAFT_TOOL_PAGES } from '@/lib/minecraftTools';
 import {
     Disc3,
     Code2,
@@ -84,8 +85,6 @@ import {
     GitBranch,
     History,
     Cpu,
-    Blocks,
-    PackagePlus,
 } from 'lucide-react';
 import { isEnabled, isEnabledUnlessExplicitlyFalse } from '@/lib/utils';
 import { supportsDaemonFeature, type DaemonFeature } from '@/lib/daemonCapabilities';
@@ -885,32 +884,19 @@ const buildAdminNavigationItems = (
             permission: Permissions.ADMIN_SETTINGS_VIEW,
             group: 'serverpanel',
         },
-        {
-            id: 'admin-minecraft-plugin-manager',
-            description: t('navigation.descriptions.admin-minecraft-plugin-manager'),
+        ...MINECRAFT_TOOL_PAGES.map((tool): NavigationItem => ({
+            id: `admin-${tool.adminSlug}`,
+            description: t(tool.adminDescription),
             module: 'game',
-            name: t('navigation.items.minecraftPluginManagerSettings'),
-            title: t('navigation.items.minecraftPluginManagerSettings'),
-            url: '/admin/minecraft-plugin-manager',
-            icon: Blocks,
+            name: t(tool.adminLabel),
+            title: t(tool.adminLabel),
+            url: `/admin/${tool.adminSlug}`,
+            icon: tool.icon,
             isActive: false,
             category: 'admin',
             permission: Permissions.ADMIN_SETTINGS_VIEW,
             group: 'serverpanel',
-        },
-        {
-            id: 'admin-minecraft-datapacks',
-            description: t('navigation.descriptions.admin-minecraft-datapacks'),
-            module: 'game',
-            name: t('navigation.items.minecraftDatapackSettings'),
-            title: t('navigation.items.minecraftDatapackSettings'),
-            url: '/admin/minecraft-datapacks',
-            icon: PackagePlus,
-            isActive: false,
-            category: 'admin',
-            permission: Permissions.ADMIN_SETTINGS_VIEW,
-            group: 'serverpanel',
-        },
+        })),
         {
             id: 'admin-changelog-settings',
             name: t('changelogs.settings'),
@@ -1224,8 +1210,7 @@ const buildAdminNavigationItems = (
             'admin-feathercloud-ai-agent',
             'admin-storage-sense',
             'admin-reverse-proxy',
-            'admin-minecraft-plugin-manager',
-            'admin-minecraft-datapacks',
+            ...MINECRAFT_TOOL_PAGES.map((tool) => `admin-${tool.adminSlug}`),
             'admin-changelog-settings',
             'admin-license',
             'admin-dev-plugins',
@@ -1253,7 +1238,7 @@ const buildAdminNavigationItems = (
     return items;
 };
 
-export const NO_MINECRAFT_TOOLS: MinecraftToolAccess = { plugins: false, datapacks: false };
+export const NO_MINECRAFT_TOOLS: MinecraftToolAccess = {};
 
 export const getServerNavigationItems = (
     t: TFunction,
@@ -1262,7 +1247,8 @@ export const getServerNavigationItems = (
     daemonCapabilities?: Partial<Record<string, boolean>> | null,
     daemonType?: string | null,
     proxySpellAllowed = true,
-    minecraftTools: MinecraftToolAccess = { plugins: true, datapacks: true },
+    // Without a server at hand (e.g. the settings of the menu) every tool is listed.
+    minecraftTools?: MinecraftToolAccess,
 ): NavigationItem[] => {
     const supports = (feature: DaemonFeature) => supportsDaemonFeature(daemonCapabilities, feature, daemonType);
 
@@ -1515,27 +1501,14 @@ export const getServerNavigationItems = (
         });
     }
 
-    if (minecraftTools.plugins) {
+    for (const tool of MINECRAFT_TOOL_PAGES) {
+        if (minecraftTools && !minecraftTools[tool.tool]) continue;
         items.push({
-            id: 'server-minecraft-plugins',
-            name: t('navigation.items.minecraftPlugins'),
-            title: t('navigation.items.minecraftPlugins'),
-            url: `/server/${serverUuid}/minecraft-plugins`,
-            icon: Blocks,
-            isActive: false,
-            category: 'server',
-            group: 'tools',
-            permission: 'file.read',
-        });
-    }
-
-    if (minecraftTools.datapacks) {
-        items.push({
-            id: 'server-minecraft-datapacks',
-            name: t('navigation.items.minecraftDatapacks'),
-            title: t('navigation.items.minecraftDatapacks'),
-            url: `/server/${serverUuid}/minecraft-datapacks`,
-            icon: PackagePlus,
+            id: `server-${tool.slug}`,
+            name: t(tool.label),
+            title: t(tool.label),
+            url: `/server/${serverUuid}/${tool.slug}`,
+            icon: tool.icon,
             isActive: false,
             category: 'server',
             group: 'tools',

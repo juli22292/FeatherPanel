@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.6.2 (ServerPanel)
+
+- Five new Minecraft tools are part of the panel, under "More tools" on a server. They work without any add-on and follow the panel's theme, font and language. Their settings are under "ServerPanel System": on or off, which spells show them, sources and the CurseForge API key.
+- Player manager: who is online or has played, with inventory, armor, ender chest, health, statistics and advancements. Message, teleport, kick, ban, whitelist and operators. While the server is off, the changes are written to its files.
+- Version manager: switch between Paper, Purpur, Folia, Spigot, Vanilla, Fabric, Quilt, NeoForge, Forge and Velocity, use your own jar file and go back to the previous one. The fitting Java image is selected when the spell offers it.
+- Modpack manager: install modpacks from Modrinth, CurseForge and Feed The Beast together with their server software, with updates and history.
+- Mod manager: install mods from Modrinth and CurseForge with the mods they need, update them and switch them off.
+- Minecraft utilities: gradients, letters and symbols for chat and configs, message and icon for the server list, worlds, a placeholder list and a vote test.
+- The plugin manager lists every plugin in the plugins folder, recognizes published ones and marks unknown ones as Closed-Source. Updates fit the installed server software. Installed public add-ons appear next to the built-in tools.
+- Activation and Changelog settings moved to "ServerPanel System". Subdomains appear there as well as in their old place.
+- IP bans now apply to the whole panel: login, open sessions and API keys. Existing bans take effect right after the update. Nobody can ban their own address. In an emergency, `php cli unbanip <IP>` in the backend container lifts a ban.
+- Registration has a key button that generates a password matching the rules of the security center. A forgotten password can also be reset with a two-factor code instead of an email; attempts are limited and a code works only once.
+- VDS server information: more space between the icons and a new button to copy the password.
+- The open source link leads to the repository of this panel, and "Collapse" in the menu is centered.
+
 ## v1.6.1 (ServerPanel)
 
 - The Minecraft plugin manager and the datapack installer are now part of the panel and no longer need the two add-ons. They use the panel's own components, so theme, colours, font and language apply automatically.
