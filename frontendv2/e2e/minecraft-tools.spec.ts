@@ -76,11 +76,41 @@ function mockServer(api: MockApi, tools: { plugins: boolean; datapacks: boolean 
                         id: 7,
                         provider: 'modrinth',
                         file: 'LuckPerms-5.4.0.jar',
+                        name: 'LuckPerms',
+                        status: 'managed',
                         version_name: '5.4.0',
+                        url: null,
                         update: { version_id: 'v5', version_name: '5.5.0' },
+                        checked: true,
+                    },
+                    {
+                        id: null,
+                        provider: null,
+                        file: 'NetworkCore.jar',
+                        name: null,
+                        status: null,
+                        version_name: null,
+                        url: null,
+                        update: null,
+                        checked: false,
                     },
                 ],
-                other_files: ['Vault.jar'],
+            }),
+        )
+        .post(
+            `${SERVER_API}/minecraft-plugins/installed/check`,
+            ok({
+                plugin: {
+                    id: null,
+                    provider: null,
+                    file: 'NetworkCore.jar',
+                    name: 'Network Core',
+                    status: 'closed',
+                    version_name: '1.0',
+                    url: null,
+                    update: null,
+                    checked: true,
+                },
             }),
         )
         .post(`${SERVER_API}/minecraft-plugins/installed/7/update`, ok({ file: 'LuckPerms-5.5.0.jar' }));
@@ -118,7 +148,9 @@ test('admin finds the built-in tools in their own section and saves the settings
 
     await expect(page.getByRole('button', { name: 'ServerPanel System', exact: true })).toBeVisible();
     await expect(page.locator('a[href="/admin/minecraft-datapacks"]').first()).toBeVisible();
-    await expect(page.locator('a[href="/admin/subdomains"]').first()).toBeVisible();
+    for (const path of ['subdomains', 'changelog-settings', 'license']) {
+        await expect(page.locator(`a[href="/admin/${path}"]`).first()).toBeVisible();
+    }
 
     await page.getByRole('checkbox', { name: 'SpigotMC' }).click();
     await page.locator('input[type="password"]').fill('test-key');
@@ -131,6 +163,42 @@ test('admin finds the built-in tools in their own section and saves the settings
         providers: ['modrinth', 'hangar', 'spigotmc'],
         curseforge_api_key: 'test-key',
     });
+});
+
+test('subdomains stay in the settings and are repeated in the ServerPanel section', async ({ page, signIn }) => {
+    await signIn();
+    await page.goto('/admin/section/settings');
+    // The tab and the card of the settings section, and the row in the sidebar.
+    await expect(page.locator('a[href="/admin/subdomains"]')).toHaveCount(3);
+});
+
+test('an installed addon is shown next to the built-in tool', async ({ page, api, signIn }) => {
+    await signIn();
+    mockServer(api, { plugins: true, datapacks: true });
+    api.get(
+        '/api/system/plugin-sidebar',
+        ok({
+            sidebar: {
+                server: {
+                    '/minecraftpluginmanger': {
+                        name: 'Addon Plugin Manager',
+                        icon: '🔍',
+                        category: 'server',
+                        group: 'Minecraft Java Edition',
+                        plugin: 'minecraftpluginmanger',
+                        redirect: '/minecraftpluginmanger',
+                    },
+                },
+                client: {},
+                admin: {},
+                vds: {},
+                webspace: {},
+            },
+        }),
+    );
+    await page.goto(`/server/${SERVER_SHORT}/minecraft-plugins`);
+    await expect(page.locator(`a[href="/server/${SERVER_SHORT}/minecraft-plugins"]`).first()).toBeVisible();
+    await expect(page.getByText('Addon Plugin Manager').first()).toBeVisible();
 });
 
 test('installs and updates a plugin on the server', async ({ page, api, signIn }) => {
@@ -153,7 +221,10 @@ test('installs and updates a plugin on the server', async ({ page, api, signIn }
     });
 
     await page.getByRole('tab', { name: 'Installed' }).click();
-    await expect(page.getByText('Vault.jar')).toBeVisible();
+    // Files nobody installed through the panel are listed too, private ones are marked.
+    await expect(page.getByText('Network Core', { exact: true })).toBeVisible();
+    await expect(page.getByText('Closed-Source', { exact: true })).toBeVisible();
+    expect(api.callsTo('POST', `${SERVER_API}/minecraft-plugins/installed/check`)).toHaveLength(1);
     await page.getByRole('button', { name: /5\.5\.0/ }).click();
     await expect
         .poll(() => api.callsTo('POST', `${SERVER_API}/minecraft-plugins/installed/7/update`).map((call) => call.body))

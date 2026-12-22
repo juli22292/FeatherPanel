@@ -76,9 +76,6 @@ const isSpellAllowedForPlugin = (
     return allowedOnlyOnSpells.some((allowedId) => Number(allowedId) === normalizedSpellId);
 };
 
-/** Addons whose features are built into the panel. */
-const REPLACED_ADDONS = new Set(['minecraftpluginmanger', 'minecraftdatapackinstaller']);
-
 export function useNavigation() {
     const pathname = usePathname();
     const { hasPermission, isLoading, isSessionChecked } = useSession();
@@ -131,8 +128,6 @@ export function useNavigation() {
             const currentSpellId = category === 'server' ? serverSpellId : spellId;
             return Object.entries(pluginItems)
                 .filter(([, item]) => {
-                    // These addons are part of the panel now: do not list them twice.
-                    if (REPLACED_ADDONS.has(item.plugin)) return false;
                     // Filter based on spell restrictions for server sidebar items
                     if (category === 'server') {
                         return isSpellAllowedForPlugin(currentSpellId, item.allowedOnlyOnSpells);

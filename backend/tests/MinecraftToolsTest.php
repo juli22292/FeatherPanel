@@ -18,7 +18,9 @@
 declare(strict_types=1);
 
 use App\Services\MinecraftTools\MinecraftTools;
+use App\Services\MinecraftTools\PluginIdentifier;
 use App\Services\MinecraftTools\VanillaTweaksVersion;
+use App\Controllers\User\Server\MinecraftPluginController;
 use App\Services\MinecraftTools\Providers\PolymartPluginService;
 use PHPUnit\Framework\TestCase;
 
@@ -83,5 +85,42 @@ final class MinecraftToolsTest extends TestCase
         self::assertSame('map.zip', PolymartPluginService::dispositionName('attachment; filename=map.zip; size=3'));
         self::assertSame('ä.jar', PolymartPluginService::dispositionName("attachment; filename=\"a.jar\"; filename*=UTF-8''%C3%A4.jar"));
         self::assertNull(PolymartPluginService::dispositionName('inline'));
+    }
+
+    public function testPluginNameAndVersionComeFromTheJar(): void
+    {
+        self::assertSame(['name' => 'My Core', 'version' => '1.2'], PluginIdentifier::describe(self::jar('plugin.yml', "main: a.B\nname: 'My Core' # private\r\nversion: 1.2\r\ncommands:\n  name: no\n")));
+        self::assertSame(['name' => 'Proxy', 'version' => '3'], PluginIdentifier::describe(self::jar('velocity-plugin.json', '{"id":"proxy","name":"Proxy","version":"3"}')));
+        self::assertSame(['name' => null, 'version' => null], PluginIdentifier::describe('not a jar'));
+    }
+
+    public function testUpdatesFitTheInstalledBuild(): void
+    {
+        $version = static fn (string $id, string $loader, string $minecraft, bool $stable = true): array => ['id' => $id, 'name' => $id, 'loaders' => [$loader], 'game_versions' => [$minecraft], 'stable' => $stable];
+        $versions = [
+            $version('velocity-3', 'velocity', '1.21'),
+            $version('paper-3-beta', 'paper', '1.21', false),
+            $version('paper-3-new', 'paper', '26.1'),
+            $version('paper-2', 'paper', '1.21'),
+            $version('paper-1', 'paper', '1.21'),
+        ];
+
+        self::assertSame('paper-2', MinecraftPluginController::pickUpdate($versions, 'modrinth', 'paper-1')['version_id'] ?? null);
+        self::assertNull(MinecraftPluginController::pickUpdate($versions, 'modrinth', 'paper-2'));
+        self::assertNull(MinecraftPluginController::pickUpdate($versions, 'modrinth', 'removed'));
+        self::assertSame('PAPER-2', MinecraftPluginController::pickUpdate([['id' => 'VELOCITY-3', 'name' => '3'], ['id' => 'PAPER-2', 'name' => '2']], 'hangar', 'PAPER-1')['version_id'] ?? null);
+    }
+
+    private static function jar(string $file, string $content): string
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'jar');
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        $zip->addFromString($file, $content);
+        $zip->close();
+        $jar = (string) file_get_contents($path);
+        unlink($path);
+
+        return $jar;
     }
 }

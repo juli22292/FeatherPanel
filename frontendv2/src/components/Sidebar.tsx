@@ -253,9 +253,10 @@ function SidebarContent({
         // under Nodes), so match on the prefix even where single rows need an exact match.
         return item.hubItems.some(
             (page) =>
-                page.isActive ||
-                isActive(page.url) ||
-                (page.url !== '/admin' && page.url !== '/dashboard' && pathname.startsWith(page.url + '/')),
+                !page.hasShortcut &&
+                (page.isActive ||
+                    isActive(page.url) ||
+                    (page.url !== '/admin' && page.url !== '/dashboard' && pathname.startsWith(page.url + '/'))),
         );
     };
 

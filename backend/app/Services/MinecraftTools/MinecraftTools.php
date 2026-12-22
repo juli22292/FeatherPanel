@@ -164,10 +164,16 @@ final class MinecraftTools
             return trim($key);
         }
         try {
-            return trim((string) PluginSettings::getSetting('minecraftpluginmanger', 'curseforge_api_key'));
+            $key = trim((string) PluginSettings::getSetting('minecraftpluginmanger', 'curseforge_api_key'));
         } catch (\Throwable) {
             return '';
         }
+        if ($key !== '') {
+            // Uninstalling the addon can remove its settings, so keep an own copy.
+            App::getInstance(true)->getConfig()->setSetting(ConfigInterface::SERVER_MINECRAFT_CURSEFORGE_KEY, $key);
+        }
+
+        return $key;
     }
 
     /** Providers users can pick: the enabled ones, CurseForge only with an API key. */

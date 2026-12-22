@@ -141,6 +141,7 @@ export function collapseNavigationHubs(
         members.set(item.hub, list);
     }
 
+    const repeated = new Set(items.map((item) => item.shortcutTo).filter(Boolean));
     const emitted = new Set<string>();
     const out: NavigationItem[] = [];
     for (const item of items) {
@@ -179,7 +180,7 @@ export function collapseNavigationHubs(
             isActive: onOverview || pages.some((page) => page.isActive),
             hub,
             hubOverviewUrl: overviewUrl ?? undefined,
-            hubItems: pages,
+            hubItems: pages.map((page) => (repeated.has(page.id) ? { ...page, hasShortcut: true } : page)),
             children: undefined,
         });
     }

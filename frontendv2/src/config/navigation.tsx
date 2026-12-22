@@ -781,6 +781,7 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-subdomains',
+            hub: 'settings',
             description: t('navigation.descriptions.admin-subdomains'),
             module: 'game',
             name: t('navigation.items.subdomains'),
@@ -790,7 +791,7 @@ const buildAdminNavigationItems = (
             isActive: false,
             category: 'admin',
             permission: Permissions.ADMIN_SUBDOMAINS_VIEW,
-            group: 'serverpanel',
+            group: 'settings',
         },
         {
             id: 'admin-translations',
@@ -858,6 +859,21 @@ const buildAdminNavigationItems = (
             group: 'system',
         },
         {
+            // Also listed here, next to the other pages of this fork.
+            id: 'admin-serverpanel-subdomains',
+            shortcutTo: 'admin-subdomains',
+            description: t('navigation.descriptions.admin-subdomains'),
+            module: 'game',
+            name: t('navigation.items.subdomains'),
+            title: t('navigation.items.subdomains'),
+            url: '/admin/subdomains',
+            icon: Link,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_SUBDOMAINS_VIEW,
+            group: 'serverpanel',
+        },
+        {
             id: 'admin-reverse-proxy',
             description: t('navigation.descriptions.admin-reverse-proxy'),
             name: t('navigation.items.reverseProxy'),
@@ -904,7 +920,7 @@ const buildAdminNavigationItems = (
             isActive: false,
             category: 'admin',
             permission: Permissions.ADMIN_SETTINGS_VIEW,
-            group: 'system',
+            group: 'serverpanel',
         },
         {
             id: 'admin-license',
@@ -915,7 +931,7 @@ const buildAdminNavigationItems = (
             isActive: false,
             category: 'admin',
             permission: Permissions.ADMIN_ROOT,
-            group: 'system',
+            group: 'serverpanel',
         },
         {
             id: 'admin-webhooks',

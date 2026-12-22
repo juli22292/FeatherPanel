@@ -49,6 +49,10 @@ export interface NavigationItem {
      * are switched with tabs on the page itself, so related pages do not each take a sidebar row.
      */
     hub?: string;
+    /** Id of the item this one repeats in another section. Search lists the page only once. */
+    shortcutTo?: string;
+    /** Another section repeats this hub page: that row is highlighted instead of the hub. */
+    hasShortcut?: boolean;
     /** Set on the merged sidebar entry of a hub: the pages it stands for, in sidebar order. */
     hubItems?: NavigationItem[];
     /** Set on the merged entry of a hub that has an overview page (admin sections). */

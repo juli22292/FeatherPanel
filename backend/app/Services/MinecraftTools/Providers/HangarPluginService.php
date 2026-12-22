@@ -156,6 +156,40 @@ class HangarPluginService extends AbstractPluginService
         ];
     }
 
+    /** The project a file belongs to and, for its newer versions, the version; null when Hangar does not know the file. */
+    public function findByHash(string $sha256): ?array
+    {
+        $response = $this->client->get('versions/hash/' . $sha256, ['http_errors' => false]);
+        if ($response->getStatusCode() === 404) {
+            return null;
+        }
+        $project = json_decode((string) $response->getBody(), true);
+        if ($response->getStatusCode() !== 200 || !isset($project['namespace']['slug'], $project['namespace']['owner'])) {
+            throw new ProviderException('Hangar is not reachable right now');
+        }
+        $slug = $project['namespace']['slug'];
+        $found = [
+            'provider' => PluginProvider::Hangar->value,
+            'name' => $project['name'] ?? $slug,
+            'url' => 'https://hangar.papermc.io/' . $project['namespace']['owner'] . '/' . $slug,
+        ];
+        $versions = json_decode((string) $this->client->get('projects/' . rawurlencode($slug) . '/versions', ['query' => ['limit' => 25, 'offset' => 0]])->getBody(), true);
+        foreach ($versions['result'] ?? [] as $version) {
+            foreach ($version['downloads'] ?? [] as $platform => $download) {
+                if (strtolower((string) ($download['fileInfo']['sha256Hash'] ?? '')) === $sha256) {
+                    return [
+                        ...$found,
+                        'plugin_id' => $slug,
+                        'version_id' => $platform . '-' . $version['name'],
+                        'version_name' => $version['name'] . ' (' . $platform . ')',
+                    ];
+                }
+            }
+        }
+
+        return $found;
+    }
+
     /** Empty when the version is only linked on another website. */
     private static function downloadUrl(array $file): string
     {

@@ -29,6 +29,7 @@ import { PageCard } from '@/components/featherui/PageCard';
 import { PageLoading } from '@/components/featherui/PageLoading';
 import { MinecraftToolGate } from '@/components/server/MinecraftToolGate';
 import { ServerPageHeader } from '@/components/server/ServerPageHeader';
+import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { FallbackImg } from '@/components/ui/fallback-img';
@@ -56,11 +57,17 @@ interface PluginVersion {
 }
 
 interface InstalledPlugin {
-    id: number;
-    provider: string;
+    /** Only plugins with a known published version have one: they can be updated and deleted here. */
+    id: number | null;
     file: string;
-    version_name: string;
+    name: string | null;
+    /** null until the file was checked. */
+    status: 'managed' | 'listed' | 'closed' | 'unknown' | null;
+    provider: string | null;
+    version_name: string | null;
+    url: string | null;
     update: { version_id: string; version_name: string } | null;
+    checked: boolean;
 }
 
 interface SearchResult {
@@ -432,8 +439,9 @@ function InstalledPlugins({ base, uuidShort }: { base: string; uuidShort: string
     const { hasPermission } = useServerPermissions(uuidShort);
     const canDelete = hasPermission('file.delete');
     const canUpdate = canDelete && hasPermission('file.create');
+    const canCheck = hasPermission('file.read-content');
 
-    const [data, setData] = React.useState<{ plugins: InstalledPlugin[]; other_files: string[] } | null>(null);
+    const [data, setData] = React.useState<InstalledPlugin[] | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [busy, setBusy] = React.useState<number | null>(null);
     const [confirm, setConfirm] = React.useState<InstalledPlugin | null>(null);
@@ -442,7 +450,7 @@ function InstalledPlugins({ base, uuidShort }: { base: string; uuidShort: string
         setError(null);
         try {
             const { data: response } = await axios.get(`${base}/installed`);
-            setData(response.data);
+            setData(response.data.plugins);
         } catch (e) {
             setError(getApiErrorMessage(e, t, 'minecraftTools.plugins.loadFailed'));
         }
@@ -451,6 +459,26 @@ function InstalledPlugins({ base, uuidShort }: { base: string; uuidShort: string
     React.useEffect(() => {
         void load();
     }, [load]);
+
+    // The panel has to read every new file once to know it, so they are checked one after another.
+    const next = canCheck ? data?.find((plugin) => !plugin.checked)?.file : undefined;
+    React.useEffect(() => {
+        if (!next) return;
+        const controller = new AbortController();
+        const settle = (plugin: Partial<InstalledPlugin>) =>
+            setData((current) =>
+                current
+                    ? current.map((item) => (item.file === next ? { ...item, ...plugin, checked: true } : item))
+                    : current,
+            );
+        axios
+            .post(`${base}/installed/check`, { file: next }, { signal: controller.signal })
+            .then(({ data: response }) => settle(response.data.plugin))
+            .catch((e) => {
+                if (!axios.isCancel(e)) settle({ status: 'unknown' });
+            });
+        return () => controller.abort();
+    }, [base, next]);
 
     const update = async (plugin: InstalledPlugin) => {
         if (!plugin.update) return;
@@ -487,7 +515,7 @@ function InstalledPlugins({ base, uuidShort }: { base: string; uuidShort: string
 
     return (
         <div className='space-y-4'>
-            {data.plugins.length === 0 ? (
+            {data.length === 0 ? (
                 <EmptyState
                     title={t('minecraftTools.plugins.nothingInstalled')}
                     description={t('minecraftTools.plugins.nothingInstalledHint')}
@@ -495,29 +523,46 @@ function InstalledPlugins({ base, uuidShort }: { base: string; uuidShort: string
                 />
             ) : (
                 <PageCard
-                    title={t('minecraftTools.plugins.installed')}
-                    description={t('minecraftTools.restartHint')}
+                    title={t('minecraftTools.plugins.installedCount', { count: String(data.length) })}
+                    description={t('minecraftTools.plugins.installedHint')}
                     icon={Blocks}
                 >
                     <ul className='divide-border/50 divide-y' data-testid='installed-plugins'>
-                        {data.plugins.map((plugin) => (
+                        {data.map((plugin) => (
                             <li
-                                key={plugin.id}
+                                key={plugin.file}
                                 className='flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between'
                             >
                                 <div className='min-w-0'>
-                                    <p className='truncate text-sm font-medium'>{plugin.file}</p>
+                                    <div className='flex min-w-0 items-center gap-2'>
+                                        <p className='truncate text-sm font-medium'>{plugin.name ?? plugin.file}</p>
+                                        <PluginOrigin plugin={plugin} checking={canCheck && !plugin.checked} />
+                                    </div>
                                     <p className='text-muted-foreground truncate text-xs'>
-                                        {pluginSourceName(plugin.provider)} ·{' '}
-                                        {t('minecraftTools.plugins.installedVersion', {
-                                            version: plugin.version_name,
-                                        })}
-                                        {plugin.update && !canUpdate
-                                            ? ` · ${t('minecraftTools.plugins.updateAvailable')}`
-                                            : ''}
+                                        {[
+                                            plugin.name ? plugin.file : null,
+                                            plugin.version_name
+                                                ? t('minecraftTools.plugins.installedVersion', {
+                                                      version: plugin.version_name,
+                                                  })
+                                                : null,
+                                            plugin.update && !canUpdate
+                                                ? t('minecraftTools.plugins.updateAvailable')
+                                                : null,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
                                     </p>
                                 </div>
                                 <div className='flex shrink-0 flex-wrap gap-2'>
+                                    {plugin.url && (
+                                        <Button asChild size='sm' variant='ghost'>
+                                            <a href={plugin.url} target='_blank' rel='noopener noreferrer'>
+                                                <ExternalLink className='mr-2 h-4 w-4' />
+                                                {t('minecraftTools.plugins.openSite')}
+                                            </a>
+                                        </Button>
+                                    )}
                                     {plugin.update && canUpdate && (
                                         <Button
                                             size='sm'
@@ -534,7 +579,7 @@ function InstalledPlugins({ base, uuidShort }: { base: string; uuidShort: string
                                             </span>
                                         </Button>
                                     )}
-                                    {canDelete && (
+                                    {plugin.id !== null && canDelete && (
                                         <Button
                                             size='sm'
                                             variant='destructive'
@@ -552,22 +597,6 @@ function InstalledPlugins({ base, uuidShort }: { base: string; uuidShort: string
                 </PageCard>
             )}
 
-            {data.other_files.length > 0 && (
-                <PageCard
-                    title={t('minecraftTools.plugins.otherFiles')}
-                    description={t('minecraftTools.plugins.otherFilesHint')}
-                    icon={Blocks}
-                >
-                    <ul className='text-muted-foreground grid gap-1 text-sm sm:grid-cols-2'>
-                        {data.other_files.map((file) => (
-                            <li key={file} className='truncate'>
-                                {file}
-                            </li>
-                        ))}
-                    </ul>
-                </PageCard>
-            )}
-
             <ConfirmDialog
                 open={confirm !== null}
                 onOpenChange={(open) => !open && setConfirm(null)}
@@ -579,5 +608,34 @@ function InstalledPlugins({ base, uuidShort }: { base: string; uuidShort: string
                 onConfirm={() => (confirm ? remove(confirm) : undefined)}
             />
         </div>
+    );
+}
+
+/** Where an installed plugin comes from. */
+function PluginOrigin({ plugin, checking }: { plugin: InstalledPlugin; checking: boolean }) {
+    const { t } = useTranslation();
+
+    if (plugin.provider) {
+        return (
+            <Badge variant='outline' className='shrink-0'>
+                {pluginSourceName(plugin.provider)}
+            </Badge>
+        );
+    }
+    if (checking) {
+        return (
+            <Badge variant='outline' className='shrink-0'>
+                {t('minecraftTools.plugins.checking')}
+            </Badge>
+        );
+    }
+    return plugin.status === 'closed' ? (
+        <Badge variant='secondary' className='shrink-0' title={t('minecraftTools.plugins.closedSourceHint')}>
+            {t('minecraftTools.plugins.closedSource')}
+        </Badge>
+    ) : (
+        <Badge variant='outline' className='shrink-0'>
+            {t('minecraftTools.plugins.unknownSource')}
+        </Badge>
     );
 }
