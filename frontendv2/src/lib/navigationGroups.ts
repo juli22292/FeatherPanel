@@ -26,6 +26,7 @@ export const NAV_GROUP_ORDER = [
     'networking',
     'automation',
     'configuration',
+    'tools',
     // admin sections
     'users',
     'servers',
@@ -35,6 +36,7 @@ export const NAV_GROUP_ORDER = [
     'security',
     'settings',
     'system',
+    'serverpanel',
     'myfeatherpanel',
     'developer',
     // legacy groups plugins may still use

@@ -17,6 +17,7 @@ import Permissions from '@/lib/permissions';
 import { NavigationItem } from '@/types/navigation';
 import { applyModulesToNavigation } from '@/lib/modules';
 import type { AppSettings } from '@/types/settings';
+import type { MinecraftToolAccess } from '@/types/server';
 import {
     Disc3,
     Code2,
@@ -83,6 +84,8 @@ import {
     GitBranch,
     History,
     Cpu,
+    Blocks,
+    PackagePlus,
 } from 'lucide-react';
 import { isEnabled, isEnabledUnlessExplicitlyFalse } from '@/lib/utils';
 import { supportsDaemonFeature, type DaemonFeature } from '@/lib/daemonCapabilities';
@@ -778,7 +781,6 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-subdomains',
-            hub: 'settings',
             description: t('navigation.descriptions.admin-subdomains'),
             module: 'game',
             name: t('navigation.items.subdomains'),
@@ -788,7 +790,7 @@ const buildAdminNavigationItems = (
             isActive: false,
             category: 'admin',
             permission: Permissions.ADMIN_SUBDOMAINS_VIEW,
-            group: 'settings',
+            group: 'serverpanel',
         },
         {
             id: 'admin-translations',
@@ -857,6 +859,7 @@ const buildAdminNavigationItems = (
         },
         {
             id: 'admin-reverse-proxy',
+            description: t('navigation.descriptions.admin-reverse-proxy'),
             name: t('navigation.items.reverseProxy'),
             title: t('navigation.items.reverseProxy'),
             url: '/admin/reverse-proxy',
@@ -864,7 +867,33 @@ const buildAdminNavigationItems = (
             isActive: false,
             category: 'admin',
             permission: Permissions.ADMIN_SETTINGS_VIEW,
-            group: 'system',
+            group: 'serverpanel',
+        },
+        {
+            id: 'admin-minecraft-plugin-manager',
+            description: t('navigation.descriptions.admin-minecraft-plugin-manager'),
+            module: 'game',
+            name: t('navigation.items.minecraftPluginManagerSettings'),
+            title: t('navigation.items.minecraftPluginManagerSettings'),
+            url: '/admin/minecraft-plugin-manager',
+            icon: Blocks,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_SETTINGS_VIEW,
+            group: 'serverpanel',
+        },
+        {
+            id: 'admin-minecraft-datapacks',
+            description: t('navigation.descriptions.admin-minecraft-datapacks'),
+            module: 'game',
+            name: t('navigation.items.minecraftDatapackSettings'),
+            title: t('navigation.items.minecraftDatapackSettings'),
+            url: '/admin/minecraft-datapacks',
+            icon: PackagePlus,
+            isActive: false,
+            category: 'admin',
+            permission: Permissions.ADMIN_SETTINGS_VIEW,
+            group: 'serverpanel',
         },
         {
             id: 'admin-changelog-settings',
@@ -1179,6 +1208,8 @@ const buildAdminNavigationItems = (
             'admin-feathercloud-ai-agent',
             'admin-storage-sense',
             'admin-reverse-proxy',
+            'admin-minecraft-plugin-manager',
+            'admin-minecraft-datapacks',
             'admin-changelog-settings',
             'admin-license',
             'admin-dev-plugins',
@@ -1206,6 +1237,8 @@ const buildAdminNavigationItems = (
     return items;
 };
 
+export const NO_MINECRAFT_TOOLS: MinecraftToolAccess = { plugins: false, datapacks: false };
+
 export const getServerNavigationItems = (
     t: TFunction,
     serverUuid: string,
@@ -1213,6 +1246,7 @@ export const getServerNavigationItems = (
     daemonCapabilities?: Partial<Record<string, boolean>> | null,
     daemonType?: string | null,
     proxySpellAllowed = true,
+    minecraftTools: MinecraftToolAccess = { plugins: true, datapacks: true },
 ): NavigationItem[] => {
     const supports = (feature: DaemonFeature) => supportsDaemonFeature(daemonCapabilities, feature, daemonType);
 
@@ -1462,6 +1496,34 @@ export const getServerNavigationItems = (
             group: 'networking',
             hub: 'network',
             permission: 'subdomain.manage',
+        });
+    }
+
+    if (minecraftTools.plugins) {
+        items.push({
+            id: 'server-minecraft-plugins',
+            name: t('navigation.items.minecraftPlugins'),
+            title: t('navigation.items.minecraftPlugins'),
+            url: `/server/${serverUuid}/minecraft-plugins`,
+            icon: Blocks,
+            isActive: false,
+            category: 'server',
+            group: 'tools',
+            permission: 'file.read',
+        });
+    }
+
+    if (minecraftTools.datapacks) {
+        items.push({
+            id: 'server-minecraft-datapacks',
+            name: t('navigation.items.minecraftDatapacks'),
+            title: t('navigation.items.minecraftDatapacks'),
+            url: `/server/${serverUuid}/minecraft-datapacks`,
+            icon: PackagePlus,
+            isActive: false,
+            category: 'server',
+            group: 'tools',
+            permission: 'file.read',
         });
     }
 

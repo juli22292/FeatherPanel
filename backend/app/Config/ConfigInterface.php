@@ -26,6 +26,8 @@ interface ConfigInterface
     public const PANEL_BRAND = 'ServerPanel';
     public const SERVER_REVERSE_PROXY_RULES = 'server_reverse_proxy_rules';
     public const SERVER_REVERSE_PROXY_EDGE = 'server_reverse_proxy_edge';
+    public const SERVER_MINECRAFT_TOOLS = 'server_minecraft_tools';
+    public const SERVER_MINECRAFT_CURSEFORGE_KEY = 'server_minecraft_curseforge_key';
     public const APP_URL = 'app_url';
     /**
      * Optional URL Wings uses for panel callbacks (SFTP auth, remote APIs).

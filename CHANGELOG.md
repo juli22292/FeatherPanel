@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.6.1 (ServerPanel)
+
+- The Minecraft plugin manager and the datapack installer are now part of the panel and no longer need the two add-ons. They use the panel's own components, so theme, colours, font and language apply automatically.
+- New category "More tools" on a server: search and install plugins from Modrinth, Hangar, SpigotMC, Polymart and CurseForge, update or delete installed ones, and add Vanilla Tweaks datapacks, crafting tweaks and resource packs. The pages appear on Minecraft Java servers by default.
+- New section "ServerPanel System" in the admin area, directly below "System". It holds Subdomains, Reverse Proxy and the settings of the two Minecraft tools: on or off, which spells show them, plugin sources and the CurseForge API key.
+- Security: the tools always act on the server that is open and check the file permissions of subusers. The add-ons did not. Plugins installed with the old add-on and its CurseForge key are kept. Please uninstall both add-ons after the update; the settings page reminds you while they are installed.
+- Updating a plugin only removes the old file once the new one has been downloaded, and the plugin stays in the list afterwards.
+
 ## v1.6.0 (ServerPanel)
 
 - Update to FeatherPanel 1.6.0. All changes from the official releases 1.5.7 to 1.6.0 are included (see "v1.6.0 STABLE" below), among them Schedules 2.0, Teams, file history and live collaborative editing, crash history, private networks, spell versions and configurations, API key scopes, node visibility, System servers and VDS, the allocation firewall and many fixes.

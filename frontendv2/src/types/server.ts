@@ -137,8 +137,15 @@ export interface ServerRuntimeInfo {
     checked_at?: number;
 }
 
+/** Built-in Minecraft tools this server may use (admin settings plus the spell). */
+export interface MinecraftToolAccess {
+    plugins: boolean;
+    datapacks: boolean;
+}
+
 export interface Server {
     proxy_spell_allowed?: boolean;
+    minecraft_tools?: MinecraftToolAccess;
     id: number;
     uuid: string;
     uuidShort: string;

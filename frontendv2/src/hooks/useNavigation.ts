@@ -23,6 +23,7 @@ import type { NavigationItem, PluginSidebarItem } from '@/types/navigation';
 import {
     getAdminNavigationItems,
     getServerNavigationItems,
+    NO_MINECRAFT_TOOLS,
     getMainNavigationItems,
     getVdsNavigationItems,
     getWebSpaceNavigationItems,
@@ -74,6 +75,9 @@ const isSpellAllowedForPlugin = (
     if (normalizedSpellId === null) return false;
     return allowedOnlyOnSpells.some((allowedId) => Number(allowedId) === normalizedSpellId);
 };
+
+/** Addons whose features are built into the panel. */
+const REPLACED_ADDONS = new Set(['minecraftpluginmanger', 'minecraftdatapackinstaller']);
 
 export function useNavigation() {
     const pathname = usePathname();
@@ -127,6 +131,8 @@ export function useNavigation() {
             const currentSpellId = category === 'server' ? serverSpellId : spellId;
             return Object.entries(pluginItems)
                 .filter(([, item]) => {
+                    // These addons are part of the panel now: do not list them twice.
+                    if (REPLACED_ADDONS.has(item.plugin)) return false;
                     // Filter based on spell restrictions for server sidebar items
                     if (category === 'server') {
                         return isSpellAllowedForPlugin(currentSpellId, item.allowedOnlyOnSpells);
@@ -318,6 +324,7 @@ export function useNavigation() {
                 server?.node?.capabilities ?? null,
                 server?.node?.daemon_type,
                 server?.proxy_spell_allowed === true,
+                server?.minecraft_tools ?? NO_MINECRAFT_TOOLS,
             );
 
             items = items.map((item) => ({
@@ -452,6 +459,7 @@ export function useNavigation() {
         server?.node?.capabilities,
         server?.node?.daemon_type,
         server?.proxy_spell_allowed,
+        server?.minecraft_tools,
         isDeveloperModeEnabled,
         isVds,
         vdsId,

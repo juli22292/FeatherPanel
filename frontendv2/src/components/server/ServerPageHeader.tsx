@@ -21,6 +21,7 @@ import type { ComponentType, ReactNode } from 'react';
 import {
     Archive,
     ArrowRightLeft,
+    Blocks,
     Calendar,
     ChevronRight,
     Clock,
@@ -29,6 +30,7 @@ import {
     Folder,
     Globe,
     Network,
+    PackagePlus,
     PlayCircle,
     Settings,
     ShieldCheck,
@@ -60,11 +62,15 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
     proxy: ArrowRightLeft,
     fastdl: Download,
     subdomains: Globe,
+    'minecraft-plugins': Blocks,
+    'minecraft-datapacks': PackagePlus,
 };
 
 /** Translation keys of the sidebar labels, for the section crumb on nested pages. */
 const SECTION_LABEL_KEYS: Record<string, string> = {
     'lifecycle-hooks': 'lifecycleHooks',
+    'minecraft-plugins': 'minecraftPlugins',
+    'minecraft-datapacks': 'minecraftDatapacks',
 };
 
 export interface ServerPageCrumb {

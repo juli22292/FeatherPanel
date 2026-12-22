@@ -2138,7 +2138,27 @@
             "TEAM_RESOURCE_NOT_FOUND": "That VDS or WebSpace was not found.",
             "TEAM_RESOURCE_NOT_OWNED": "You can only add a VDS or WebSpace you own.",
             "TEAM_RESOURCE_ALREADY_ATTACHED": "This is already shared with the team.",
-            "TEAM_RESOURCE_LIMIT_REACHED": "This team reached the maximum number of shared resources."
+            "TEAM_RESOURCE_LIMIT_REACHED": "This team reached the maximum number of shared resources.",
+            "MINECRAFT_TOOL_DISABLED": "This tool is not available for this server",
+            "PLUGIN_SEARCH_FAILED": "Could not load plugins from this source",
+            "PLUGIN_VERSIONS_FAILED": "Could not load the versions of this plugin",
+            "PLUGIN_ID_REQUIRED": "Select a plugin",
+            "PLUGIN_VERSION_REQUIRED": "Select a plugin and a version",
+            "PLUGIN_LIST_FAILED": "Could not read the plugins folder",
+            "PLUGIN_SOURCE_UNAVAILABLE": "This plugin source is not available",
+            "PLUGIN_NO_DOWNLOAD": "This plugin can only be downloaded from its website",
+            "PLUGIN_INSTALL_FAILED": "Could not download the plugin to the server",
+            "PLUGIN_DELETE_FAILED": "Could not delete the plugin file",
+            "MINECRAFT_PLUGIN_NOT_FOUND": "This plugin is not installed on the server",
+            "DATAPACK_WORLDS_FAILED": "Could not read the server files",
+            "DATAPACK_WORLD_REQUIRED": "Select a world",
+            "DATAPACK_SELECTION_INVALID": "Select a supported Minecraft version and at least one pack",
+            "DATAPACK_BUILD_FAILED": "Vanilla Tweaks could not build these packs",
+            "DATAPACK_INSTALL_FAILED": "Could not write the packs to the server",
+            "VANILLA_TWEAKS_UNAVAILABLE": "Vanilla Tweaks is not reachable right now",
+            "MINECRAFT_TOOLS_INVALID": "Check the settings and try again",
+            "MINECRAFT_TOOLS_NO_SPELLS": "Select at least one spell",
+            "MINECRAFT_TOOLS_SAVE_FAILED": "Could not save the settings"
         },
         "global": {}
     },
@@ -4723,7 +4743,9 @@
             "feathercloud": "FeatherCloud",
             "tickets": "Tickets",
             "content": "Content",
-            "plugins": "Plugins"
+            "plugins": "Plugins",
+            "tools": "More tools",
+            "serverpanel": "ServerPanel System"
         },
         "items": {
             "dashboard": "Dashboard",
@@ -4841,7 +4863,11 @@
             "devices": "Devices",
             "crashHistory": "Crash history",
             "privateNetworks": "Private networks",
-            "openSource": "Open source"
+            "openSource": "Open source",
+            "minecraftPluginManagerSettings": "Minecraft Plugin Manager settings",
+            "minecraftDatapackSettings": "Minecraft datapack settings",
+            "minecraftPlugins": "Plugin manager",
+            "minecraftDatapacks": "Datapack installer"
         },
         "hubs": {
             "activity": "Activity",
@@ -4962,7 +4988,10 @@
             "admin-myfeatherpanel-suggest": "Suggest a feature.",
             "admin-builder-studio": "Build plugins visually.",
             "admin-dev-plugins": "Create and test plugins locally.",
-            "admin-dev-console": "Run panel commands from the browser."
+            "admin-dev-console": "Run panel commands from the browser.",
+            "admin-reverse-proxy": "Public addresses and the managed HTTPS proxy for servers.",
+            "admin-minecraft-plugin-manager": "Plugin sources and the servers that get the plugin manager.",
+            "admin-minecraft-datapacks": "The servers that get the datapack installer."
         }
     },
     "adminWingsBackups": {
@@ -25816,6 +25845,96 @@
             "generated": "Generated {date}",
             "showMore": "Show more",
             "scope": "Only libraries whose license requires a notice are listed. The panel's server parts (PHP backend, Rust runner, MCP server) never run in your browser; their notices ship with their releases."
+        }
+    },
+    "minecraftTools": {
+        "disabledTitle": "Not available for this server",
+        "disabledDescription": "An administrator has not turned this tool on for this server.",
+        "noAccess": "You need permission to read files on this server.",
+        "restartHint": "Restart the server to load the changes.",
+        "admin": {
+            "pluginsDescription": "Choose the plugin sources and which servers show the plugin manager under \"More tools\".",
+            "datapacksDescription": "Choose which servers show the datapack installer under \"More tools\".",
+            "general": "Availability",
+            "enabled": "Turned on",
+            "enabledHint": "Users can open this tool on the servers selected below.",
+            "servers": "Servers",
+            "modeAuto": "Automatic: Minecraft Java servers",
+            "modeAll": "All servers",
+            "modeSelected": "Selected spells only",
+            "autoHint": "Spells the panel detects as Minecraft Java: {count}",
+            "filterSpells": "Filter spells",
+            "noSpells": "No matching spells.",
+            "pickSpells": "Select at least one spell.",
+            "sources": "Plugin sources",
+            "sourcesHint": "Users can search and install from these sites.",
+            "apiKey": "CurseForge API key",
+            "apiKeyHint": "CurseForge only appears for users once a key is saved. Create one at console.curseforge.com.",
+            "apiKeySet": "A key is saved. Leave empty to keep it.",
+            "apiKeyRemove": "Remove the saved key",
+            "legacy": "The old addon is still installed. Uninstall it under Plugins: its features are built into the panel now, and the old version does not check permissions per server.",
+            "saved": "Settings saved",
+            "saveFailed": "Could not save the settings",
+            "loadFailed": "Could not load the settings"
+        },
+        "plugins": {
+            "title": "Plugin manager",
+            "description": "Search Minecraft plugins and install them straight into the plugins folder.",
+            "browse": "Browse",
+            "installed": "Installed",
+            "source": "Source",
+            "search": "Search plugins",
+            "version": "Minecraft version",
+            "anyVersion": "Any version",
+            "loader": "Server software",
+            "anyLoader": "Any software",
+            "noSources": "No plugin source is turned on. Ask an administrator.",
+            "empty": "No plugins found",
+            "emptyHint": "Try another name, version or source.",
+            "loadFailed": "Could not load plugins",
+            "install": "Install",
+            "openSite": "Open website",
+            "chooseVersion": "Install {name}",
+            "chooseVersionHint": "Choose the version to put on this server.",
+            "pluginVersion": "Plugin version",
+            "noVersions": "This plugin has no version for the selected filters.",
+            "installedToast": "{file} installed. Restart the server to load it.",
+            "installFailed": "Could not install the plugin",
+            "nothingInstalled": "No plugins installed here yet",
+            "nothingInstalledHint": "Plugins you install with the plugin manager appear here with their updates.",
+            "installedVersion": "Version {version}",
+            "updateTo": "Update to {version}",
+            "updateAvailable": "Update available",
+            "otherFiles": "Other plugins in the folder",
+            "otherFilesHint": "These files were added by hand. Manage them in the file manager.",
+            "deleteTitle": "Delete {file}?",
+            "deleteHint": "The plugin file is removed from the server. Its configuration folder stays.",
+            "deleted": "{file} deleted",
+            "deleteFailed": "Could not delete the plugin"
+        },
+        "datapacks": {
+            "title": "Datapack installer",
+            "description": "Pick packs from Vanilla Tweaks and add them to a world.",
+            "type": "Type",
+            "types": {
+                "datapacks": "Datapacks",
+                "craftingtweaks": "Crafting tweaks",
+                "resourcepacks": "Resource packs"
+            },
+            "world": "World",
+            "version": "Minecraft version",
+            "search": "Search packs",
+            "noWorlds": "No world found. Start the server once so that it creates a world.",
+            "resourceHint": "Players load resource packs in their game. The file is saved in the \"resourcepacks\" folder so you can download it from there.",
+            "versionNotSupported": "This server runs Minecraft {version}. Vanilla Tweaks has no packs for it, so check that the packs fit.",
+            "loadFailed": "Could not load the packs",
+            "empty": "No packs found",
+            "selected": "{count} selected",
+            "incompatible": "Does not work together with: {packs}",
+            "install": "Install selected",
+            "installed": "Packs saved in {directory}. Run /reload or restart the server.",
+            "resourceInstalled": "Resource pack saved in {directory}",
+            "installFailed": "Could not install the packs"
         }
     }
 }

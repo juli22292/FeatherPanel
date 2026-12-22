@@ -71,6 +71,7 @@ import {
     getAdminNavigationItems,
     getMainNavigationItems,
     getServerNavigationItems,
+    NO_MINECRAFT_TOOLS,
     getVdsNavigationItems,
     getWebSpaceNavigationItems,
 } from '@/config/navigation';
@@ -465,6 +466,7 @@ export function useGlobalSearchItems(open: boolean, query: string) {
                 server.node?.capabilities ?? null,
                 server.node?.daemon_type ?? null,
                 server.proxy_spell_allowed === true,
+                server.minecraft_tools ?? NO_MINECRAFT_TOOLS,
             )[0];
             items.push({
                 id: `server-${server.uuid}`,
@@ -550,6 +552,7 @@ export function useGlobalSearchItems(open: boolean, query: string) {
                 server.node?.capabilities ?? null,
                 server.node?.daemon_type ?? null,
                 server.proxy_spell_allowed === true,
+                server.minecraft_tools ?? NO_MINECRAFT_TOOLS,
             );
         } else {
             navItems = getVdsNavigationItems(t, entityContext.routeId);
@@ -585,6 +588,7 @@ export function useGlobalSearchItems(open: boolean, query: string) {
                 server.node?.capabilities ?? null,
                 server.node?.daemon_type ?? null,
                 server.proxy_spell_allowed === true,
+                server.minecraft_tools ?? NO_MINECRAFT_TOOLS,
             ).filter((item) => !item.permission || hasPermission(item.permission));
             const expand = shouldExpandEntityNav(
                 server.name,

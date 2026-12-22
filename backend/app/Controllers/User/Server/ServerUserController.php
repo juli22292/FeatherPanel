@@ -18,6 +18,7 @@
 namespace App\Controllers\User\Server;
 
 use App\Services\Servers\ReverseProxyAddresses;
+use App\Services\MinecraftTools\MinecraftTools;
 
 use App\App;
 use App\Chat\Node;
@@ -456,6 +457,7 @@ class ServerUserController
         $subdomainsByServerId = Subdomain::getLatestForServers(array_column($servers, 'id'));
 
         $reverseProxyRules = ReverseProxyAddresses::configuredRules();
+        $minecraftTools = MinecraftTools::settings();
 
         // Add related data to each server.
         foreach ($servers as &$server) {
@@ -497,6 +499,7 @@ class ServerUserController
             $node = $nodesById[(int) $server['node_id']] ?? null;
             $caps = DaemonCapabilities::fromNode($node ?? []);
             $server['proxy_spell_allowed'] = ReverseProxyAddresses::allowsProxy((int) $server['spell_id'], $reverseProxyRules);
+            $server['minecraft_tools'] = MinecraftTools::availability($spellsById[(int) $server['spell_id']] ?? null, $minecraftTools);
             $server['node'] = [
                 'name' => $node['name'] ?? null,
                 'maintenance_mode' => $node['maintenance_mode'] ?? null,
@@ -645,6 +648,7 @@ class ServerUserController
         $spells = Spell::getSpellsByIds(array_column($servers, 'spell_id'));
         $allocations = Allocation::getAllocationsByIds(array_column($servers, 'allocation_id'));
         $reverseProxyRules = ReverseProxyAddresses::configuredRules();
+        $minecraftTools = MinecraftTools::settings();
         foreach ($servers as &$server) {
             $server['is_subuser'] = false;
             $server['subuser_permissions'] = [];
@@ -660,6 +664,7 @@ class ServerUserController
             $node = $nodes[(int) $server['node_id']] ?? null;
             $caps = DaemonCapabilities::fromNode($node ?? []);
             $server['proxy_spell_allowed'] = ReverseProxyAddresses::allowsProxy((int) $server['spell_id'], $reverseProxyRules);
+            $server['minecraft_tools'] = MinecraftTools::availability($spells[(int) $server['spell_id']] ?? null, $minecraftTools);
             $server['node'] = [
                 'name' => $node['name'] ?? null,
                 'maintenance_mode' => $node['maintenance_mode'] ?? null,
@@ -892,6 +897,7 @@ class ServerUserController
         // Include all spell fields required by the frontend, especially "features"
         // which are used for console feature detection (EULA, java_version, pid_limit, etc.)
         $spellData = Spell::getSpellById($server['spell_id']);
+        $server['minecraft_tools'] = MinecraftTools::availability($spellData, MinecraftTools::settings());
         if ($spellData) {
             $spellData = Spell::resolveConfiguration($spellData);
         }
