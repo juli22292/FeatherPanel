@@ -97,7 +97,7 @@ class Subdomain
      *
      * @param list<int> $serverIds
      *
-     * @return array<int, array{domain: ?string, subdomain: string}>
+     * @return array<int, array{domain: ?string, subdomain: string, srv_port: ?int}> srv_port: port the SRV record points to, null without one
      */
     public static function getLatestForServers(array $serverIds): array
     {
@@ -112,9 +112,9 @@ class Subdomain
 
         $placeholders = implode(',', array_fill(0, count($serverIds), '?'));
         $pdo = Database::getPdoConnection();
-        $stmt = $pdo->prepare('SELECT latest.server_id, latest.subdomain, domains.domain
+        $stmt = $pdo->prepare('SELECT latest.server_id, latest.subdomain, latest.record_type, latest.port, domains.domain
             FROM (
-                SELECT server_id, subdomain, domain_id,
+                SELECT server_id, subdomain, domain_id, record_type, port,
                     ROW_NUMBER() OVER (PARTITION BY server_id ORDER BY created_at DESC, id DESC) AS row_rank
                 FROM ' . self::$table . ' WHERE server_id IN (' . $placeholders . ')
             ) latest
@@ -124,7 +124,11 @@ class Subdomain
 
         $subdomains = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            $subdomains[(int) $row['server_id']] = ['domain' => $row['domain'], 'subdomain' => $row['subdomain']];
+            $subdomains[(int) $row['server_id']] = [
+                'domain' => $row['domain'],
+                'subdomain' => $row['subdomain'],
+                'srv_port' => $row['record_type'] === 'SRV' && $row['port'] !== null ? (int) $row['port'] : null,
+            ];
         }
 
         return $subdomains;

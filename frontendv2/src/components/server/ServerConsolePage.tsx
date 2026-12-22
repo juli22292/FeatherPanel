@@ -44,7 +44,7 @@ import { cn, copyToClipboard, isEnabledUnlessExplicitlyFalse } from '@/lib/utils
 import { useConsoleStatsLayout } from '@/hooks/useConsoleStatsLayout';
 import { getApiErrorMessageFromPayload } from '@/lib/api-errors';
 import { resolveServerSpellBannerStyle } from '@/lib/server-spell-banner';
-import { getServerConnectionHost } from '@/lib/server-utils';
+import { getServerConnectionHost, getServerConnectionPort } from '@/lib/server-utils';
 import { useServerResourceHistory } from '@/lib/resource-history';
 import { ResourceTrendStrip } from '@/components/dashboard/ResourceTrends';
 import { ServerCrashCard } from '@/components/server/ServerCrashCard';
@@ -837,7 +837,7 @@ export default function ServerConsolePage() {
                 description={server.description}
                 serverStatus={serverStatus}
                 address={serverHost}
-                port={server.allocation?.port || null}
+                port={getServerConnectionPort(server)}
                 uptime={connectionStatus === 'connected' && serverStatus === 'running' ? wingsUptime : undefined}
                 expiresAt={server.expires_at}
                 nodeLocation={server.location?.name}

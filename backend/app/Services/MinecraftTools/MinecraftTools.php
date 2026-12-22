@@ -22,6 +22,7 @@ namespace App\Services\MinecraftTools;
 use App\App;
 use App\Config\ConfigInterface;
 use App\Plugins\PluginSettings;
+use App\Services\MinecraftTools\Content\ContentSource;
 use App\Services\MinecraftTools\Providers\PluginProvider;
 
 /**
@@ -45,6 +46,9 @@ final class MinecraftTools
     public const LEGACY_ADDONS = ['minecraftpluginmanger', 'minecraftdatapackinstaller'];
 
     private const JAVA_NAME = '/minecraft|paper|purpur|spigot|bukkit|folia|velocity|bungee|waterfall|sponge|fabric|forge|quilt/i';
+
+    /** Server software that loads mods; hybrids load plugins as well. */
+    private const MOD_NAME = '/fabric|forge|quilt|sponge|modpack|modrinth|\bftb\b|feed the beast|technic|arclight|mohist|magma|ketting|youer|catserver|cardboard/i';
 
     public static function settings(): array
     {
@@ -122,10 +126,21 @@ final class MinecraftTools
         return $normalized;
     }
 
-    /** @return array<string, bool> tool => whether servers with this spell get it */
-    public static function availability(?array $spell, array $settings): array
+    /**
+     * @param string|null $loader software the tools installed on the server, which counts more than its spell
+     *
+     * @return array<string, bool> tool => whether the server gets it
+     */
+    public static function availability(?array $spell, array $settings, ?string $loader = null): array
     {
-        return array_map(static fn (array $tool): bool => self::allows($spell, $tool), $settings);
+        $available = array_map(static fn (array $tool): bool => self::allows($spell, $tool), $settings);
+        if ($available[self::MODS] && $settings[self::MODS]['spell_mode'] === 'auto') {
+            $available[self::MODS] = $loader !== null
+                ? in_array($loader, ContentSource::LOADERS, true)
+                : self::isModded($spell ?? []);
+        }
+
+        return $available;
     }
 
     public static function allows(?array $spell, array $tool): bool
@@ -154,6 +169,13 @@ final class MinecraftTools
 
         return str_contains($startup, 'SERVER_JARFILE')
             || (preg_match('/\bjava\b/i', $startup) === 1 && preg_match(self::JAVA_NAME, (string) ($spell['name'] ?? '')) === 1);
+    }
+
+    /** Whether a spell runs a mod loader, judged by its name and startup command. */
+    public static function isModded(array $spell): bool
+    {
+        return self::isMinecraftJava($spell)
+            && preg_match(self::MOD_NAME, ($spell['name'] ?? '') . ' ' . ($spell['startup'] ?? '')) === 1;
     }
 
     /** The key saved here, or the one from the former addon until an administrator changes it. */

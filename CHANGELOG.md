@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.6.2.1 (ServerPanel)
+
+- A server with a subdomain shows its address without the port in the server information, on the dashboard and in the server manager, as long as an SRV record leads to the port. Without one the port stays, because players need it.
+- The mod manager only appears on servers that load mods, such as Fabric, Forge, NeoForge and Quilt, and no longer on Paper and other plugin servers. After a change in the version or modpack manager, the installed software decides. Selecting spells by hand still works.
+- Accounts with admin permissions can no longer reset a forgotten password with a two-factor code, only with the link sent by email. Signing in with two-factor codes stays the same.
+
 ## v1.6.2 (ServerPanel)
 
 - Five new Minecraft tools are part of the panel, under "More tools" on a server. They work without any add-on and follow the panel's theme, font and language. Their settings are under "ServerPanel System": on or off, which spells show them, sources and the CurseForge API key.

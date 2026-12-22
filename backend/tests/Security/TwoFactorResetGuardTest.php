@@ -77,4 +77,12 @@ final class TwoFactorResetGuardTest extends TestCase
             $this->assertFalse(TwoFactorResetGuard::isEligible([$key => $value] + $user), $key);
         }
     }
+
+    public function testAccountsWithAdminPermissionsAreRecognized(): void
+    {
+        $this->assertTrue(TwoFactorResetGuard::isAdmin(['admin.root']));
+        $this->assertTrue(TwoFactorResetGuard::isAdmin(['user.api_keys.create', 'admin.tickets.view']));
+        $this->assertFalse(TwoFactorResetGuard::isAdmin(['user.api_keys.create']));
+        $this->assertFalse(TwoFactorResetGuard::isAdmin([]));
+    }
 }

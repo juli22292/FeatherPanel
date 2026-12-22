@@ -128,7 +128,7 @@
     },
     "errors": {
         "codes": {
-            "TWO_FACTOR_RESET_FAILED": "Der Code wurde nicht akzeptiert. Prüfe E-Mail-Adresse und Code oder fordere einen Link per E-Mail an.",
+            "TWO_FACTOR_RESET_FAILED": "Der Code wurde nicht akzeptiert. Prüfe E-Mail-Adresse und Code oder fordere einen Link per E-Mail an. Admin-Konten lassen sich nur per E-Mail zurücksetzen.",
             "TWO_FACTOR_RESET_LOCKED": "Zu viele Versuche. Versuche es später erneut oder fordere einen Link per E-Mail an.",
             "INVALID_BACKUP_CONFIRMATION": "Gib die Version der Sicherung ein, um die Wiederherstellung zu bestätigen.",
             "INVALID_FILTER": "Der Filter für das Versandprotokoll ist ungültig.",
@@ -383,6 +383,7 @@
             "modeAll": "Alle Server",
             "modeSelected": "Nur ausgewählte Spells",
             "autoHint": "Als Minecraft Java erkannte Spells: {count}",
+            "autoHintMods": "Als Mod-Server erkannte Spells (Fabric, Forge, NeoForge, Quilt und ähnliche): {count}. Nach einem Wechsel im Version- oder Modpack-Manager entscheidet die installierte Server-Software.",
             "filterSpells": "Spells filtern",
             "noSpells": "Keine passenden Spells.",
             "pickSpells": "Wähle mindestens einen Spell aus.",

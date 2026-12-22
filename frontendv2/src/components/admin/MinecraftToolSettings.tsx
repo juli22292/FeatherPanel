@@ -45,7 +45,7 @@ interface ToolSettings {
 
 interface ToolsResponse {
     settings: Record<MinecraftTool, ToolSettings>;
-    spells: { id: number; name: string; minecraft: boolean }[];
+    spells: { id: number; name: string; minecraft: boolean; modded: boolean }[];
     /** Sources by tool; tools without a choice are missing. */
     providers: Partial<Record<MinecraftTool, string[]>>;
     curseforge_key_set: boolean;
@@ -187,9 +187,13 @@ export function MinecraftToolSettings({ tool }: { tool: MinecraftTool }) {
                         </Select>
                         {form.spell_mode === 'auto' && (
                             <p className='text-muted-foreground text-sm'>
-                                {t('minecraftTools.admin.autoHint', {
-                                    count: String(data.spells.filter((spell) => spell.minecraft).length),
-                                })}
+                                {tool === 'mods'
+                                    ? t('minecraftTools.admin.autoHintMods', {
+                                          count: String(data.spells.filter((spell) => spell.modded).length),
+                                      })
+                                    : t('minecraftTools.admin.autoHint', {
+                                          count: String(data.spells.filter((spell) => spell.minecraft).length),
+                                      })}
                             </p>
                         )}
                         {form.spell_mode === 'selected' && (

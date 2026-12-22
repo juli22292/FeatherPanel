@@ -50,7 +50,8 @@ trait MinecraftToolAccessTrait
         if ($denied !== null) {
             return $denied;
         }
-        if (!MinecraftTools::allows(Spell::getSpellById((int) $server['spell_id']), MinecraftTools::settings()[$tool])) {
+        $loader = MinecraftInstall::installedLoaders([(int) $server['id']])[(int) $server['id']] ?? null;
+        if (!MinecraftTools::availability(Spell::getSpellById((int) $server['spell_id']), MinecraftTools::settings(), $loader)[$tool]) {
             return ApiResponse::error('This tool is not available for this server', 'MINECRAFT_TOOL_DISABLED', 403);
         }
 

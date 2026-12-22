@@ -46,6 +46,7 @@ import {
     formatDisk,
     formatMemory,
     getServerConnectionHost,
+    getServerConnectionPort,
     getServerCpu,
     getServerCpuLimit,
     getServerDisk,
@@ -465,7 +466,7 @@ export function DashboardServerGaugeCard({
     const banner = server.spell?.banner;
     const host = getServerConnectionHost(server);
     const address = host
-        ? maskEndpoint(host, server.allocation?.port, false)
+        ? maskEndpoint(host, getServerConnectionPort(server), false)
         : server.subdomain_requirement?.enforced
           ? t('serverSubdomains.requirementAddressPending')
           : null;

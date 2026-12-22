@@ -38,6 +38,7 @@ final class MinecraftToolsController
             'id' => (int) $spell['id'],
             'name' => (string) $spell['name'],
             'minecraft' => MinecraftTools::isMinecraftJava($spell),
+            'modded' => MinecraftTools::isModded($spell),
         ], Spell::getAllSpells());
 
         return ApiResponse::success([

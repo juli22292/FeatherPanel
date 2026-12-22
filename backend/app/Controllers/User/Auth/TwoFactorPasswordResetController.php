@@ -61,7 +61,7 @@ class TwoFactorPasswordResetController
     #[OA\Post(
         path: '/api/user/auth/forgot-password/two-factor',
         summary: 'Request password reset with an authenticator code',
-        description: 'Exchange the email address and a current authenticator code for a short-lived password reset token. Unknown addresses, accounts without 2FA and wrong codes get the same answer.',
+        description: 'Exchange the email address and a current authenticator code for a short-lived password reset token. Unknown addresses, accounts without 2FA, accounts with admin permissions and wrong codes get the same answer.',
         tags: ['User - Authentication'],
         requestBody: new OA\RequestBody(
             required: true,

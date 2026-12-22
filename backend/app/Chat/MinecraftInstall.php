@@ -67,6 +67,28 @@ final class MinecraftInstall
         )[0] ?? null;
     }
 
+    /**
+     * Server software the tools installed last. Servers without such an installation, or with an own jar, are left out.
+     *
+     * @param list<int|string> $serverIds
+     *
+     * @return array<int, string> server id => software
+     */
+    public static function installedLoaders(array $serverIds): array
+    {
+        $serverIds = array_values(array_unique(array_map(intval(...), $serverIds)));
+        if ($serverIds === []) {
+            return [];
+        }
+        $statement = Database::getPdoConnection()->prepare(
+            'SELECT server_id, loader FROM ' . self::$table . ' WHERE id IN (SELECT MAX(id) FROM ' . self::$table
+            . " WHERE status = 'installed' AND server_id IN (" . implode(',', array_fill(0, count($serverIds), '?')) . ") GROUP BY server_id) AND loader IS NOT NULL AND loader <> ''"
+        );
+        $statement->execute($serverIds);
+
+        return array_column($statement->fetchAll(\PDO::FETCH_ASSOC), 'loader', 'server_id');
+    }
+
     /** The job of a server that is waiting, running or whose result was not read yet. */
     public static function active(int $serverId): ?array
     {

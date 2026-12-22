@@ -60,3 +60,21 @@ test('server console streams output, sends commands and power actions', async ({
     await page.getByRole('main').getByRole('button', { name: 'Stop', exact: true }).click();
     await expect.poll(() => api.calls.filter((c) => /\/power\/stop$/.test(c.path)).length).toBe(1);
 });
+
+test('server address leaves out the port only when the SRV record leads to it', async ({ page, api, signIn }) => {
+    await signIn();
+    const subdomain = { domain: 'example.com', subdomain: 'play' };
+    const shown = async (srvPort: number | null) => {
+        const data = { ...server, subdomain: { ...subdomain, srv_port: srvPort } };
+        api.get(`/api/user/servers/${SERVER_SHORT}`, ok(data)).get('/api/user/servers', ok({ servers: [data] }));
+        await page.goto(`/server/${SERVER_SHORT}`);
+        return page
+            .getByRole('main')
+            .getByText(/^play\.example\.com/)
+            .first();
+    };
+    await expect(await shown(25565)).toHaveText('play.example.com');
+    await expect(await shown(null)).toHaveText('play.example.com:25565');
+    // The main port changed after the record was made.
+    await expect(await shown(25570)).toHaveText('play.example.com:25565');
+});

@@ -29,8 +29,9 @@ const adminSettings = {
         utils: { enabled: true, spell_mode: 'auto', spell_ids: [] },
     },
     spells: [
-        { id: 1, name: 'Paper', minecraft: true },
-        { id: 2, name: 'Rust', minecraft: false },
+        { id: 1, name: 'Paper', minecraft: true, modded: false },
+        { id: 2, name: 'Rust', minecraft: false, modded: false },
+        { id: 3, name: 'Fabric', minecraft: true, modded: true },
     ],
     providers: {
         plugins: ['modrinth', 'hangar', 'spigotmc', 'polymart', 'curseforge'],
@@ -282,6 +283,8 @@ test('every tool has its own settings page', async ({ page, api, signIn }) => {
     for (const tool of ['players', 'versions', 'plugin-manager', 'mods', 'modpacks', 'datapacks', 'utils']) {
         await expect(page.locator(`a[href="/admin/minecraft-${tool}"]`).first()).toBeVisible();
     }
+    await page.goto('/admin/minecraft-mods');
+    await expect(page.getByText(/detects as mod servers .*: 1\./)).toBeVisible();
     await page.goto('/admin/minecraft-players');
     await expect(page.getByRole('switch', { name: 'Turned on' })).toBeChecked();
     await expect(page.getByRole('checkbox')).toHaveCount(0);

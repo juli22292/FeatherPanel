@@ -33,6 +33,13 @@ export function getServerConnectionHost(
     return server.subdomain_requirement?.enforced ? '' : getAllocationDisplayHost(server.allocation);
 }
 
+/** Port shown behind the connection host, or null when the SRV record of the subdomain already leads there. */
+export function getServerConnectionPort(server: Pick<Server, 'subdomain' | 'allocation'>): number | null {
+    const port = server.allocation?.port || null;
+    const { domain, subdomain, srv_port } = server.subdomain ?? {};
+    return domain && subdomain && srv_port && Number(srv_port) === Number(port) ? null : port;
+}
+
 /**
  * Format bytes to human-readable memory size
  */

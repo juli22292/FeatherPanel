@@ -46,6 +46,31 @@ final class MinecraftToolsTest extends TestCase
         self::assertFalse(MinecraftTools::allows(null, $tool));
     }
 
+    public function testModManagerOnlyAppearsOnServersThatLoadMods(): void
+    {
+        $settings = MinecraftTools::defaults();
+        $mods = static fn (string $name, ?string $loader = null, array $tool = []): bool => MinecraftTools::availability(
+            ['id' => 1, 'name' => $name, 'startup' => 'java -jar {{SERVER_JARFILE}}', 'features' => '["eula"]'],
+            [...$settings, MinecraftTools::MODS => [...$settings[MinecraftTools::MODS], ...$tool]],
+            $loader,
+        )[MinecraftTools::MODS];
+
+        foreach (['Fabric', 'Forge Minecraft', 'NeoForge', 'Quilt', 'CurseForge Generic', 'Mohist'] as $name) {
+            self::assertTrue($mods($name), $name);
+        }
+        foreach (['Paper', 'Purpur', 'Spigot', 'Vanilla Minecraft', 'Velocity'] as $name) {
+            self::assertFalse($mods($name), $name);
+        }
+        // What the version or modpack manager installed counts more than the spell.
+        self::assertTrue($mods('Paper', 'fabric'));
+        self::assertFalse($mods('Forge Minecraft', 'paper'));
+        // A choice of the administrator is kept.
+        self::assertTrue($mods('Paper', null, ['spell_mode' => 'all']));
+        self::assertTrue($mods('Paper', 'paper', ['spell_mode' => 'selected', 'spell_ids' => [1]]));
+        self::assertFalse($mods('Fabric', 'fabric', ['enabled' => false]));
+        self::assertTrue(MinecraftTools::availability(['id' => 1, 'name' => 'Paper', 'startup' => 'java -jar paper.jar'], $settings)[MinecraftTools::PLUGINS]);
+    }
+
     public function testAdministratorsCanLimitOrTurnOffATool(): void
     {
         $spell = ['id' => 7, 'name' => 'Rust', 'startup' => './rust', 'features' => null];

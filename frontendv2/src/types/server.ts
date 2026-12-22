@@ -216,6 +216,8 @@ export interface Server {
     subdomain?: {
         domain: string | null;
         subdomain: string | null;
+        /** Port of the SRV record; null when the subdomain has none, so players have to enter the port. */
+        srv_port?: number | null;
     } | null;
     /** Present when the panel may require a subdomain before start/restart. */
     subdomain_requirement?: {

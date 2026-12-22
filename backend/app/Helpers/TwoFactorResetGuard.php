@@ -63,6 +63,7 @@ class TwoFactorResetGuard
 
     /**
      * Whether an account can be reset with an authenticator code at all.
+     * Accounts with any admin permission cannot: they need the link sent by email.
      */
     public static function isEligible(?array $user): bool
     {
@@ -70,7 +71,14 @@ class TwoFactorResetGuard
             && ($user['two_fa_enabled'] ?? 'false') === 'true'
             && (string) ($user['two_fa_key'] ?? '') !== ''
             && ($user['deleted'] ?? 'false') !== 'true'
-            && ($user['banned'] ?? 'false') !== 'true';
+            && ($user['banned'] ?? 'false') !== 'true'
+            && !self::isAdmin(PermissionHelper::getPermissionNodesForRole((int) ($user['role_id'] ?? 0)));
+    }
+
+    /** @param list<string> $permissions */
+    public static function isAdmin(array $permissions): bool
+    {
+        return array_any($permissions, static fn (string $node): bool => str_starts_with($node, 'admin.'));
     }
 
     private static function key(string $window, string $email): string

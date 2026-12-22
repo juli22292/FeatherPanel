@@ -1,4 +1,14 @@
 {
+  "1.6.2.1": {
+    "version": "1.6.2.1",
+    "published_at": "2026-12-22",
+    "channel": "stable",
+    "notes": {
+      "en": "- A server with a subdomain shows its address without the port in the server information, on the dashboard and in the server manager, as long as an SRV record leads to the port. Without one the port stays, because players need it.\n- The mod manager only appears on servers that load mods, such as Fabric, Forge, NeoForge and Quilt, and no longer on Paper and other plugin servers. After a change in the version or modpack manager, the installed software decides. Selecting spells by hand still works.\n- Accounts with admin permissions can no longer reset a forgotten password with a two-factor code, only with the link sent by email. Signing in with two-factor codes stays the same.",
+      "de": "- Server mit Subdomain zeigen ihre Adresse in der Serverinfo, auf dem Dashboard und in der Serververwaltung ohne Port, solange ein SRV-Eintrag zum Port führt. Ohne diesen Eintrag bleibt der Port stehen, weil Spieler ihn dann brauchen.\n- Der Mod-Manager erscheint nur noch auf Servern, die Mods laden, zum Beispiel Fabric, Forge, NeoForge und Quilt, und nicht mehr auf Paper und anderen Plugin-Servern. Nach einem Wechsel im Version- oder Modpack-Manager entscheidet die installierte Software. Spells lassen sich weiterhin von Hand auswählen.\n- Konten mit Admin-Rechten können ein vergessenes Passwort nicht mehr mit einem 2FA-Code zurücksetzen, sondern nur noch über den Link per E-Mail. Die Anmeldung mit 2FA bleibt unverändert."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.6.2.1"
+  },
   "1.6.2": {
     "version": "1.6.2",
     "published_at": "2026-12-22",

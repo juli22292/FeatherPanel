@@ -39,7 +39,7 @@ import { useTranslation } from '@/contexts/TranslationContext';
 import { runBulkServerAction, BULK_MAX_SERVERS, type BulkServerAction } from '@/lib/server-bulk';
 import { cn } from '@/lib/utils';
 import { maskEndpoint } from '@/lib/ip-mask';
-import { getServerConnectionHost } from '@/lib/server-utils';
+import { getServerConnectionHost, getServerConnectionPort } from '@/lib/server-utils';
 import type { Server } from '@/types/server';
 import { useFeatherOs } from '../FeatherOsContext';
 import { formatBytes, serverState, stateColor } from '../utils';
@@ -333,7 +333,7 @@ export default function ServerManagerApp({ win }: OsAppProps) {
                             const busy = pending.has(s.uuidShort);
                             const host = getServerConnectionHost(s);
                             const addr = host
-                                ? maskEndpoint(host, s.allocation?.port, false)
+                                ? maskEndpoint(host, getServerConnectionPort(s), false)
                                 : s.subdomain_requirement?.enforced
                                   ? t('serverSubdomains.requirementAddressPending')
                                   : '-';
