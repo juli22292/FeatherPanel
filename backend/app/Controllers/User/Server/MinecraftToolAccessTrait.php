@@ -34,6 +34,9 @@ trait MinecraftToolAccessTrait
     use CheckSubuserPermissionsTrait;
     use GuardsUserIgnoredFiles;
 
+    /** Root folders that are never worlds, so they are not opened one by one. */
+    private const NOT_WORLDS = ['plugins', 'mods', 'logs', 'cache', 'config', 'libraries', 'versions', 'crash-reports', 'resourcepacks', 'debug'];
+
     /** The server when the tool is on for it and the user has every permission, else the error response. */
     private function toolServer(Request $request, string $uuidShort, string $tool, string ...$permissions): array | Response
     {
@@ -73,6 +76,53 @@ trait MinecraftToolAccessTrait
         $entries = is_array($data) ? ($data['contents'] ?? $data) : [];
 
         return $this->filterIgnoredEntries($request, $server, $path, array_values(array_filter($entries, 'is_array')));
+    }
+
+    /** @return list<array{name: string}> directories with a level.dat, "world" first */
+    private function worlds(Wings $wings, Request $request, array $server): array
+    {
+        $root = $this->directory($wings, $request, $server, '/');
+        if ($root === null) {
+            throw new \RuntimeException('Could not list the server root');
+        }
+        $worlds = [];
+        foreach ($root as $entry) {
+            $name = MinecraftTools::worldName($entry['name'] ?? null);
+            if ($name === null || ($entry['directory'] ?? false) !== true || $name[0] === '.' || in_array(strtolower($name), self::NOT_WORLDS, true)) {
+                continue;
+            }
+            if (in_array('level.dat', array_column($this->directory($wings, $request, $server, '/' . $name) ?? [], 'name'), true)) {
+                $worlds[] = ['name' => $name];
+            }
+        }
+        usort($worlds, static fn (array $a, array $b): int => [$a['name'] !== 'world', $a['name']] <=> [$b['name'] !== 'world', $b['name']]);
+
+        return $worlds;
+    }
+
+    /** Contents of a small text file, or null when it does not exist, is too big or hidden from the user. */
+    private function readText(Wings $wings, Request $request, array $server, string $path): ?string
+    {
+        if ($this->userIgnoredFiles($request, $server)->matches($path)) {
+            return null;
+        }
+        $response = $wings->getServer()->getFileContentsRaw($server['uuid'], $path);
+
+        return $response->isSuccessful() ? $response->getRawBody() : null;
+    }
+
+    /** @return array<string, string> server.properties as key => value */
+    private function serverProperties(Wings $wings, Request $request, array $server): array
+    {
+        $values = [];
+        foreach (preg_split('/\R/', (string) $this->readText($wings, $request, $server, '/server.properties')) ?: [] as $line) {
+            if ($line !== '' && $line[0] !== '#' && str_contains($line, '=')) {
+                [$key, $value] = explode('=', $line, 2);
+                $values[trim($key)] = trim($value);
+            }
+        }
+
+        return $values;
     }
 
     private function record(Request $request, array $server, string $event, array $metadata): void

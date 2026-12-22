@@ -25,13 +25,17 @@ use App\Plugins\PluginSettings;
 use App\Services\MinecraftTools\Providers\PluginProvider;
 
 /**
- * Settings of the built-in Minecraft tools (plugin manager and datapack installer), and which
- * servers get them.
+ * Settings of the built-in Minecraft tools, and which servers get them.
  */
 final class MinecraftTools
 {
     public const PLUGINS = 'plugins';
     public const DATAPACKS = 'datapacks';
+    public const MODS = 'mods';
+    public const MODPACKS = 'modpacks';
+    public const VERSIONS = 'versions';
+    public const PLAYERS = 'players';
+    public const UTILS = 'utils';
 
     /** auto: spells that look like Minecraft Java, all: every server, selected: only spell_ids. */
     public const SPELL_MODES = ['auto', 'all', 'selected'];
@@ -57,15 +61,28 @@ final class MinecraftTools
 
     public static function defaults(): array
     {
+        $tool = ['enabled' => true, 'spell_mode' => 'auto', 'spell_ids' => []];
+
         return [
-            self::PLUGINS => [
-                'enabled' => true,
-                'spell_mode' => 'auto',
-                'spell_ids' => [],
-                'providers' => array_column(PluginProvider::cases(), 'value'),
-            ],
-            self::DATAPACKS => ['enabled' => true, 'spell_mode' => 'auto', 'spell_ids' => []],
+            self::PLUGINS => [...$tool, 'providers' => self::sources(self::PLUGINS)],
+            self::DATAPACKS => $tool,
+            self::MODS => [...$tool, 'providers' => self::sources(self::MODS)],
+            self::MODPACKS => [...$tool, 'providers' => self::sources(self::MODPACKS)],
+            self::VERSIONS => $tool,
+            self::PLAYERS => $tool,
+            self::UTILS => $tool,
         ];
+    }
+
+    /** Every site a tool can load from; empty for tools without a choice of sources. */
+    public static function sources(string $tool): array
+    {
+        return match ($tool) {
+            self::PLUGINS => array_column(PluginProvider::cases(), 'value'),
+            self::MODS => ['modrinth', 'curseforge'],
+            self::MODPACKS => ['modrinth', 'curseforge', 'ftb'],
+            default => [],
+        };
     }
 
     /** Cleaned settings of one tool, or null when they are not valid. */
@@ -89,14 +106,15 @@ final class MinecraftTools
             'spell_mode' => $input['spell_mode'],
             'spell_ids' => array_values(array_unique($spellIds)),
         ];
-        if ($tool === self::PLUGINS) {
+        $sources = self::sources($tool);
+        if ($sources !== []) {
             $providers = $input['providers'] ?? null;
             if (!is_array($providers)) {
                 return null;
             }
-            // Keep the fixed order of the enum, whatever order the page sent.
+            // Keep the fixed order, whatever order the page sent.
             $normalized['providers'] = array_values(array_filter(
-                array_column(PluginProvider::cases(), 'value'),
+                $sources,
                 static fn (string $provider): bool => in_array($provider, $providers, true),
             ));
         }
@@ -104,13 +122,10 @@ final class MinecraftTools
         return $normalized;
     }
 
-    /** @return array{plugins: bool, datapacks: bool} */
+    /** @return array<string, bool> tool => whether servers with this spell get it */
     public static function availability(?array $spell, array $settings): array
     {
-        return [
-            self::PLUGINS => self::allows($spell, $settings[self::PLUGINS]),
-            self::DATAPACKS => self::allows($spell, $settings[self::DATAPACKS]),
-        ];
+        return array_map(static fn (array $tool): bool => self::allows($spell, $tool), $settings);
     }
 
     public static function allows(?array $spell, array $tool): bool
@@ -156,10 +171,10 @@ final class MinecraftTools
     }
 
     /** Providers users can pick: the enabled ones, CurseForge only with an API key. */
-    public static function usableProviders(array $settings): array
+    public static function usableProviders(array $settings, string $tool = self::PLUGINS): array
     {
         return array_values(array_filter(
-            $settings[self::PLUGINS]['providers'],
+            $settings[$tool]['providers'],
             static fn (string $provider): bool => $provider !== PluginProvider::CurseForge->value || self::curseForgeKey() !== '',
         ));
     }
@@ -175,6 +190,62 @@ final class MinecraftTools
         $file = (string) preg_replace('/\.jar$/i', '', $file);
 
         return substr($file, 0, 180) . '.jar';
+    }
+
+    /** Name of the server jar the spell starts, from its SERVER_JARFILE variable. */
+    public static function serverJar(array $variables): string
+    {
+        foreach ($variables as $variable) {
+            if (($variable['env_variable'] ?? '') === 'SERVER_JARFILE') {
+                $value = trim((string) ($variable['variable_value'] ?? '')) ?: trim((string) ($variable['default_value'] ?? ''));
+                if (preg_match('/^[A-Za-z0-9 ._+-]{1,180}\.jar$/i', $value) === 1 && $value[0] !== '.' && $value[0] !== '-') {
+                    return $value;
+                }
+            }
+        }
+
+        return 'server.jar';
+    }
+
+    /** Java version a Minecraft version needs. */
+    public static function javaFor(string $minecraft): int
+    {
+        return match (true) {
+            preg_match('/^\d+(\.\d+)+/', $minecraft, $match) !== 1 => 21,
+            version_compare($match[0], '26.1', '>=') => 25,
+            version_compare($match[0], '1.20.5', '>=') => 21,
+            version_compare($match[0], '1.17', '>=') => 17,
+            default => 8,
+        };
+    }
+
+    /** Java version of a Docker image name, or null when the name does not tell. */
+    public static function imageJava(string $image): ?int
+    {
+        return preg_match('/(?:java|jdk|jre|openjdk|temurin)[^\/]*?[_:-]?(\d{1,2})(?!\d)/i', $image, $match) === 1 ? (int) $match[1] : null;
+    }
+
+    /**
+     * Docker image of the spell that runs $java. Modern Minecraft also runs on newer Java
+     * versions, versions before 1.17 only on Java 8. Null when the current one fits or none does.
+     *
+     * @param string[] $images
+     */
+    public static function betterImage(string $current, array $images, int $java): ?string
+    {
+        $fits = static fn (?int $found): bool => $found !== null && ($found === $java || ($java >= 17 && $found > $java));
+        if ($fits(self::imageJava($current))) {
+            return null;
+        }
+        $best = null;
+        foreach ($images as $image) {
+            $found = self::imageJava($image);
+            if ($fits($found) && ($best === null || $found < self::imageJava($best))) {
+                $best = $image;
+            }
+        }
+
+        return $best;
     }
 
     /** Name of a world directory in the server root, or null when it is not a plain directory name. */

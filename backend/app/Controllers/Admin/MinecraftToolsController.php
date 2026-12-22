@@ -27,7 +27,6 @@ use App\Config\ConfigInterface;
 use App\Helpers\ApiResponse;
 use App\Helpers\DemoCloudHelper;
 use App\Services\MinecraftTools\MinecraftTools;
-use App\Services\MinecraftTools\Providers\PluginProvider;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -44,7 +43,10 @@ final class MinecraftToolsController
         return ApiResponse::success([
             'settings' => MinecraftTools::settings(),
             'spells' => $spells,
-            'providers' => array_column(PluginProvider::cases(), 'value'),
+            'providers' => array_filter(array_map(
+                static fn (string $tool): array => MinecraftTools::sources($tool),
+                array_combine($tools = array_keys(MinecraftTools::defaults()), $tools),
+            )),
             // The key itself never leaves the server.
             'curseforge_key_set' => MinecraftTools::curseForgeKey() !== '',
             'legacy_addons' => array_values(array_filter(
@@ -73,7 +75,7 @@ final class MinecraftToolsController
         $config = App::getInstance(true)->getConfig();
         $settings[$tool] = $normalized;
         if (!$config->setSetting(ConfigInterface::SERVER_MINECRAFT_TOOLS, json_encode($settings, JSON_THROW_ON_ERROR))
-            || ($tool === MinecraftTools::PLUGINS && $key !== null
+            || (MinecraftTools::sources($tool) !== [] && $key !== null
                 && !$config->setSetting(ConfigInterface::SERVER_MINECRAFT_CURSEFORGE_KEY, trim($key)))) {
             return ApiResponse::error('Could not save the settings', 'MINECRAFT_TOOLS_SAVE_FAILED', 500);
         }

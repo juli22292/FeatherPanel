@@ -21,7 +21,6 @@ use App\Cache\Cache;
 use GuzzleHttp\Client;
 use App\SubuserPermissions;
 use App\Helpers\ApiResponse;
-use App\Services\Wings\Wings;
 use App\Services\MinecraftTools\MinecraftTools;
 use App\Services\MinecraftTools\VanillaTweaksVersion;
 use Symfony\Component\HttpFoundation\Request;
@@ -35,9 +34,6 @@ class MinecraftDatapackController
     private const HOST = 'https://vanillatweaks.net';
     private const TYPES = ['datapacks' => 'dp', 'craftingtweaks' => 'ct', 'resourcepacks' => 'rp'];
     private const MAX_PACKS = 300;
-
-    /** Root folders that are never worlds, so they are not opened one by one. */
-    private const NOT_WORLDS = ['plugins', 'mods', 'logs', 'cache', 'config', 'libraries', 'versions', 'crash-reports', 'resourcepacks', 'debug'];
 
     private Client $http;
 
@@ -258,27 +254,6 @@ class MinecraftDatapackController
         }
 
         return $files;
-    }
-
-    private function worlds(Wings $wings, Request $request, array $server): array
-    {
-        $root = $this->directory($wings, $request, $server, '/');
-        if ($root === null) {
-            throw new \RuntimeException('Could not list the server root');
-        }
-        $worlds = [];
-        foreach ($root as $entry) {
-            $name = MinecraftTools::worldName($entry['name'] ?? null);
-            if ($name === null || ($entry['directory'] ?? false) !== true || $name[0] === '.' || in_array(strtolower($name), self::NOT_WORLDS, true)) {
-                continue;
-            }
-            if (in_array('level.dat', array_column($this->directory($wings, $request, $server, '/' . $name) ?? [], 'name'), true)) {
-                $worlds[] = ['name' => $name];
-            }
-        }
-        usort($worlds, static fn (array $a, array $b): int => [$a['name'] !== 'world', $a['name']] <=> [$b['name'] !== 'world', $b['name']]);
-
-        return $worlds;
     }
 
     /** @return array{0: ?string, 1: ?string} type and Vanilla Tweaks version */
