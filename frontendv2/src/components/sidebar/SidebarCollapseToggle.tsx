@@ -60,6 +60,8 @@ export function SidebarCollapseToggle({
         Icon = ChevronsDown;
     }
 
+    const RailIcon = isRight ? ChevronRight : ChevronLeft;
+
     return (
         <button
             type='button'
@@ -77,16 +79,18 @@ export function SidebarCollapseToggle({
             aria-pressed={collapsed}
         >
             {variant === 'rail' ? (
-                <span className='flex w-full items-center justify-center gap-2'>
-                    {isRight ? (
-                        <ChevronRight className={cn('h-4 w-4 transition-transform', collapsed && 'rotate-180')} />
-                    ) : (
-                        <ChevronLeft className={cn('h-4 w-4 transition-transform', collapsed && 'rotate-180')} />
-                    )}
-                    <span className='truncate'>
-                        {collapsed ? t('navbar.expandSidebar') : t('navbar.collapseSidebar')}
+                collapsed ? (
+                    <RailIcon className='mx-auto h-4 w-4 rotate-180' aria-hidden />
+                ) : (
+                    // The icon is out of flow, so the label itself sits in the exact middle.
+                    <span className='relative block px-5 text-center'>
+                        <RailIcon
+                            className={cn('absolute top-1/2 h-4 w-4 -translate-y-1/2', isRight ? 'right-0' : 'left-0')}
+                            aria-hidden
+                        />
+                        <span className='block truncate'>{t('navbar.collapseSidebar')}</span>
                     </span>
-                </span>
+                )
             ) : (
                 <Icon className='h-4 w-4' aria-hidden />
             )}

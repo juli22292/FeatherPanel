@@ -1514,10 +1514,10 @@ class SettingsController
                 'value' => $this->app
                     ->getConfig()
                     ->getSetting(ConfigInterface::APP_SOURCE_CODE_URL, ''),
-                'description' => 'Public URL of the source code this panel runs. FeatherPanel is AGPL-3.0: if you changed the code, link your own repository here so users can get your modified source. Leave empty to link the upstream FeatherPanel repository.',
+                'description' => 'Public URL of the source code this panel runs. FeatherPanel is AGPL-3.0: if you changed the code, link your own repository here so users can get your modified source. Leave empty to link the repository this panel is built from.',
                 'type' => 'text',
                 'required' => false,
-                'placeholder' => 'https://github.com/MythicalLTD/FeatherPanel',
+                'placeholder' => 'https://github.com/juli22292/FeatherPanel',
                 'validation' => 'string|max:2048',
                 'options' => [],
                 'category' => 'app',

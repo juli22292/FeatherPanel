@@ -49,7 +49,7 @@ class Permissions {
     // Admin Banned IPs Permissions
     /** View banned panel IPs */
     public static ADMIN_BLOCKED_IPS_VIEW = 'admin.blocked_ips.view';
-    /** Ban IPs from panel registration */
+    /** Ban IPs from the panel */
     public static ADMIN_BLOCKED_IPS_CREATE = 'admin.blocked_ips.create';
     /** Remove panel IP bans */
     public static ADMIN_BLOCKED_IPS_DELETE = 'admin.blocked_ips.delete';
@@ -517,7 +517,7 @@ class Permissions {
                 constant: 'ADMIN_BLOCKED_IPS_CREATE',
                 value: Permissions.ADMIN_BLOCKED_IPS_CREATE,
                 category: 'Admin Banned IPs',
-                description: 'Ban IPs from panel registration',
+                description: 'Ban IPs from the panel',
             },
             {
                 constant: 'ADMIN_BLOCKED_IPS_DELETE',

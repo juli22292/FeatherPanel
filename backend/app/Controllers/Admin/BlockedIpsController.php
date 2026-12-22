@@ -89,7 +89,7 @@ class BlockedIpsController
 
     #[OA\Put(
         path: '/api/admin/blocked-ips',
-        summary: 'Ban an IP from panel registration',
+        summary: 'Ban an IP from the panel',
         requestBody: new OA\RequestBody(
             required: true,
             content: new OA\JsonContent(
@@ -134,6 +134,11 @@ class BlockedIpsController
         $normalized = BlockedIp::normalizeIpInput($data['ip']);
         if ($normalized === null) {
             return ApiResponse::error('Invalid IP address or CIDR', 'INVALID_IP', 400);
+        }
+
+        // Also catches a proxy that hides the visitors' addresses: everyone would share this IP.
+        if (BlockedIp::rowMatchesClient(['ip' => $normalized], (string) CloudFlareRealIP::getRealIP())) {
+            return ApiResponse::error('You cannot ban your own IP address', 'CANNOT_BAN_OWN_IP', 400);
         }
 
         $reason = null;

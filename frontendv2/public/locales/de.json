@@ -108,7 +108,8 @@
             "show": "Passwort anzeigen",
             "hide": "Passwort ausblenden",
             "reset": "Passwort zurücksetzen",
-            "confirm_reset": "Ein neues Passwort für {username} erstellen? Das bisherige Passwort verliert seine Gültigkeit."
+            "confirm_reset": "Ein neues Passwort für {username} erstellen? Das bisherige Passwort verliert seine Gültigkeit.",
+            "copy": "Passwort kopieren"
         }
     },
     "errors": {
@@ -152,7 +153,8 @@
             "MINECRAFT_TOOLS_INVALID": "Prüfe die Einstellungen und versuche es erneut",
             "MINECRAFT_TOOLS_NO_SPELLS": "Wähle mindestens einen Spell aus",
             "MINECRAFT_TOOLS_SAVE_FAILED": "Die Einstellungen konnten nicht gespeichert werden",
-            "PLUGIN_CHECK_FAILED": "Dieses Plugin konnte nicht geprüft werden"
+            "PLUGIN_CHECK_FAILED": "Dieses Plugin konnte nicht geprüft werden",
+            "CANNOT_BAN_OWN_IP": "Du kannst deine eigene IP-Adresse nicht sperren."
         }
     },
     "serverpanel_update_history": {
@@ -253,6 +255,12 @@
                 "ai_subtitle": "KI-Assistenten-Untertitel",
                 "ai_subtitle_help": "Steht im Live-Chat unter dem Assistentennamen. Ohne Eingabe erscheint der Panelname gefolgt von AI."
             }
+        },
+        "blocked_ips": {
+            "description": "Die hier eingetragenen IPs können das Panel nicht nutzen: Anmeldung, Registrierung, offene Sitzungen und API-Schlüssel werden abgewiesen. Administratoren, die Sperren entfernen dürfen, behalten ihre offene Sitzung.",
+            "empty_hint": "Trage oben eine IP ein, um sie für das Panel zu sperren.",
+            "quick_ban_title": "IP für das Panel sperren",
+            "quick_ban_description": "{ip} für das gesamte Panel sperren, auch für die Anmeldung."
         }
     },
     "serverProxy": {
@@ -376,5 +384,13 @@
             "resourceInstalled": "Ressourcenpaket in {directory} gespeichert",
             "installFailed": "Pakete konnten nicht installiert werden"
         }
+    },
+    "ipBan": {
+        "title": "Deine IP-Adresse ist gesperrt",
+        "description": "Von deiner aktuellen IP-Adresse aus kannst du dieses Panel nicht nutzen. Wende dich an den Administrator, falls das ein Versehen ist.",
+        "reason": "Grund",
+        "until": "Gesperrt bis",
+        "permanent": "Dauerhaft",
+        "retry": "Erneut versuchen"
     }
 }

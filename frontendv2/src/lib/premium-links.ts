@@ -16,5 +16,8 @@ See the LICENSE file or <https://www.gnu.org/licenses/>.
 /** FeatherPanel GitHub repository (star it to get free community Premium). */
 export const FEATHERPANEL_REPO_URL = 'https://github.com/MythicalLTD/FeatherPanel';
 
+/** Repository this panel is built from: the AGPL source offer points here. */
+export const PANEL_SOURCE_URL = 'https://github.com/juli22292/FeatherPanel';
+
 /** Donations to MythicalSystems through Hack Club HCB (FeatherPanel is a non-profit project). */
 export const FEATHERPANEL_DONATE_URL = 'https://hcb.hackclub.com/donations/start/mythicalsystems';
