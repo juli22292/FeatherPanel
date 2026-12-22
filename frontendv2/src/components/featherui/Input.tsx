@@ -24,18 +24,20 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
     label?: string;
     description?: string;
     icon?: React.ReactNode;
+    /** Buttons shown inside the field at its right edge. */
+    trailing?: React.ReactNode;
     /** `surface`: opaque card fill and hairline border, for fields that sit directly on the page (list search bars). */
     variant?: 'default' | 'surface';
 }
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-    ({ className, type, error, label, description, icon, id, variant = 'default', ...props }, ref) => {
+    ({ className, type, error, label, description, icon, trailing, id, variant = 'default', ...props }, ref) => {
         const hasError = Boolean(error);
         const errorMessage = typeof error === 'string' ? error : undefined;
         const inputId = id || (label ? `input-${label.replace(/\s+/g, '-').toLowerCase()}` : undefined);
 
         const field = (
-            <div className={cn('w-full min-w-0', icon && 'group relative')}>
+            <div className={cn('w-full min-w-0', icon && 'group', (icon || trailing) && 'relative')}>
                 {icon && (
                     <div className='text-muted-foreground group-focus-within:text-foreground absolute top-1/2 left-3 z-10 -translate-y-1/2 transition-colors [&>svg]:h-4 [&>svg]:w-4'>
                         {icon}
@@ -59,6 +61,11 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
                     aria-invalid={hasError || undefined}
                     {...props}
                 />
+                {trailing && (
+                    <div className='absolute top-1/2 right-1.5 z-10 flex -translate-y-1/2 items-center gap-0.5'>
+                        {trailing}
+                    </div>
+                )}
             </div>
         );
 

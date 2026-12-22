@@ -32,6 +32,7 @@ use App\Controllers\User\Auth\EmailLoginController;
 use App\Controllers\User\Auth\VerifyEmailController;
 use App\Controllers\User\Auth\ResetPasswordController;
 use App\Controllers\User\Auth\ForgotPasswordController;
+use App\Controllers\User\Auth\TwoFactorPasswordResetController;
 
 return function (RouteCollection $routes): void {
     // PUT (register)
@@ -69,6 +70,19 @@ return function (RouteCollection $routes): void {
             return (new ForgotPasswordController())->put($request);
         },
         ['PUT'],
+        Rate::perMinute(5), // Default: Admin can override in ratelimit.json
+        'user-auth'
+    );
+
+    // POST (forgot password with an authenticator code)
+    App::getInstance(true)->registerApiRoute(
+        $routes,
+        'forgot-password-two-factor',
+        '/api/user/auth/forgot-password/two-factor',
+        function (Request $request) {
+            return (new TwoFactorPasswordResetController())->post($request);
+        },
+        ['POST'],
         Rate::perMinute(5), // Default: Admin can override in ratelimit.json
         'user-auth'
     );

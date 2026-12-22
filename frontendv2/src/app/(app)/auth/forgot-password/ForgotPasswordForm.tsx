@@ -20,7 +20,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/featherui/Button';
 import { Input } from '@/components/featherui/Input';
 import { Dialog, DialogHeader, DialogTitleCustom, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { CheckCircle, Mail, ArrowRight } from 'lucide-react';
+import { CheckCircle, Mail, ArrowRight, ShieldCheck } from 'lucide-react';
 import { useTranslation } from '@/contexts/TranslationContext';
 import { useSettings } from '@/contexts/SettingsContext';
 import { Captcha } from '@/components/Captcha';
@@ -31,6 +31,7 @@ import { usePluginWidgets } from '@/hooks/usePluginWidgets';
 import { WidgetRenderer } from '@/components/server/WidgetRenderer';
 import { useEffect } from 'react';
 import { AuthAlert, AuthFooterPrompt, AuthPage, AuthPageHeader, AuthPanel } from '@/components/auth/AuthUi';
+import ForgotPasswordTwoFactorStep from './ForgotPasswordTwoFactorStep';
 
 export default function ForgotPasswordForm() {
     const router = useRouter();
@@ -50,27 +51,38 @@ export default function ForgotPasswordForm() {
     const [error, setError] = useState('');
     const [showSuccessDialog, setShowSuccessDialog] = useState(false);
     const [turnstileKey, setTurnstileKey] = useState(0);
+    const [useTwoFactor, setUseTwoFactor] = useState(false);
 
     const showCaptcha = isCaptchaConfigured(settings);
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const validateEmail = (): boolean => {
         setError('');
 
         if (!form.email) {
             setError(t('validation.fill_all_fields'));
-            return;
+            return false;
         }
 
         if (form.email.length < 3 || form.email.length > 255) {
             setError(t('validation.email_length', { min: '3', max: '255' }));
-            return;
+            return false;
         }
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
             setError(t('validation.email'));
-            return;
+            return false;
         }
+
+        return true;
+    };
+
+    const handleUseTwoFactor = () => {
+        if (validateEmail()) setUseTwoFactor(true);
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!validateEmail()) return;
 
         let captchaToken = '';
         if (showCaptcha) {
@@ -118,6 +130,19 @@ export default function ForgotPasswordForm() {
         router.push('/auth/login');
     };
 
+    if (useTwoFactor) {
+        return (
+            <ForgotPasswordTwoFactorStep
+                email={form.email.trim()}
+                onBack={() => {
+                    // The captcha of this step was unmounted, so its token is gone too.
+                    setForm((prev) => ({ ...prev, turnstile_token: '' }));
+                    setUseTwoFactor(false);
+                }}
+            />
+        );
+    }
+
     return (
         <>
             <AuthPage>
@@ -138,6 +163,15 @@ export default function ForgotPasswordForm() {
                             icon={<Mail className='h-5 w-5' />}
                             placeholder={t('auth.register.email_placeholder')}
                         />
+
+                        <button
+                            type='button'
+                            onClick={handleUseTwoFactor}
+                            className='text-primary hover:text-primary/80 flex items-center gap-1.5 text-sm font-medium transition-colors hover:underline'
+                        >
+                            <ShieldCheck className='h-4 w-4' />
+                            {t('auth.forgot_password.use_two_factor')}
+                        </button>
 
                         <Captcha
                             refreshKey={turnstileKey}

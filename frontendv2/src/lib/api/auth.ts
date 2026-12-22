@@ -54,6 +54,11 @@ export const authApi = {
         return response.data;
     },
 
+    forgotPasswordTwoFactor: async (data: { email: string; code: string; turnstile_token?: string }) => {
+        const response = await api.post('/user/auth/forgot-password/two-factor', data);
+        return response.data;
+    },
+
     resetPassword: async (data: { token: string; password: string }) => {
         const response = await api.post('/user/auth/reset-password', data);
         return response.data;
