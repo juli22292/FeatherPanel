@@ -18,7 +18,7 @@ See the LICENSE file or <https://www.gnu.org/licenses/>.
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import axios from 'axios';
-import { Eye, EyeOff, Key, RefreshCw } from 'lucide-react';
+import { Copy, Eye, EyeOff, Key, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/featherui/Button';
 import { Input } from '@/components/featherui/Input';
@@ -29,6 +29,7 @@ import { isReauthCancelled, useVdsReauth } from '@/components/vds/VdsReauth';
 import { useTranslation } from '@/contexts/TranslationContext';
 import { useVmInstance } from '@/contexts/VmInstanceContext';
 import { getApiErrorMessage } from '@/lib/api-errors';
+import { copyToClipboard } from '@/lib/utils';
 
 type GuestAccount = { username: string; kind: 'root' | 'standard' | 'additional'; has_password: boolean };
 type GuestInfo = {
@@ -132,6 +133,33 @@ function GuestAccounts({ id, guestType }: { id: string; guestType: 'qemu' | 'lxc
         }
     }
 
+    /** Copies without ever rendering the password. */
+    async function copyPassword(name: string) {
+        if (revealed?.username === name) {
+            await copyToClipboard(revealed.password, t);
+            return;
+        }
+        setBusy(true);
+        try {
+            const response = await withReauth((headers) =>
+                axios.post<{ data: { password?: string } }>(
+                    endpoint,
+                    { action: 'reveal', username: name },
+                    { headers },
+                ),
+            );
+            const password = response.data.data.password;
+            if (password) await copyToClipboard(password, t);
+            else toast.error(t('vds.guestAccess.action_failed'));
+        } catch (reason) {
+            if (!isReauthCancelled(reason)) {
+                toast.error(getApiErrorMessage(reason, t, 'vds.guestAccess.action_failed'));
+            }
+        } finally {
+            setBusy(false);
+        }
+    }
+
     const canManage = info?.can_manage_accounts === true;
     const standard = info?.accounts.find((account) => account.kind === 'standard');
     const address = info?.ip?.includes(':') ? '[' + info.ip + ']' : info?.ip;
@@ -145,7 +173,7 @@ function GuestAccounts({ id, guestType }: { id: string; guestType: 'qemu' | 'lxc
                 description={info?.hostname}
                 icon={Key}
                 actions={
-                    <Button variant='outline' disabled={loading || busy} onClick={() => void load()}>
+                    <Button variant='outline' className='gap-2' disabled={loading || busy} onClick={() => void load()}>
                         <RefreshCw className='h-4 w-4' />
                         {t('vds.guestAccess.refresh')}
                     </Button>
@@ -229,24 +257,39 @@ function GuestAccounts({ id, guestType }: { id: string; guestType: 'qemu' | 'lxc
                                                     </span>
                                                     <div className='flex flex-wrap gap-2'>
                                                         {account.has_password && (
-                                                            <Button
-                                                                variant='outline'
-                                                                disabled={loading || busy}
-                                                                onClick={() =>
-                                                                    show
-                                                                        ? setRevealed(undefined)
-                                                                        : void accountAction('reveal', account.username)
-                                                                }
-                                                            >
-                                                                {show ? (
-                                                                    <EyeOff className='h-4 w-4' />
-                                                                ) : (
-                                                                    <Eye className='h-4 w-4' />
-                                                                )}
-                                                                {show
-                                                                    ? t('vds.guestAccess.hide')
-                                                                    : t('vds.guestAccess.show')}
-                                                            </Button>
+                                                            <>
+                                                                <Button
+                                                                    className='gap-2'
+                                                                    variant='outline'
+                                                                    disabled={loading || busy}
+                                                                    onClick={() =>
+                                                                        show
+                                                                            ? setRevealed(undefined)
+                                                                            : void accountAction(
+                                                                                  'reveal',
+                                                                                  account.username,
+                                                                              )
+                                                                    }
+                                                                >
+                                                                    {show ? (
+                                                                        <EyeOff className='h-4 w-4' />
+                                                                    ) : (
+                                                                        <Eye className='h-4 w-4' />
+                                                                    )}
+                                                                    {show
+                                                                        ? t('vds.guestAccess.hide')
+                                                                        : t('vds.guestAccess.show')}
+                                                                </Button>
+                                                                <Button
+                                                                    variant='outline'
+                                                                    className='gap-2'
+                                                                    disabled={loading || busy}
+                                                                    onClick={() => void copyPassword(account.username)}
+                                                                >
+                                                                    <Copy className='h-4 w-4' />
+                                                                    {t('vds.guestAccess.copy')}
+                                                                </Button>
+                                                            </>
                                                         )}
                                                         <Button
                                                             variant='outline'

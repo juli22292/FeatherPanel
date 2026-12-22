@@ -24,6 +24,7 @@ import { NotificationProvider } from '@/contexts/NotificationContext';
 import { PluginUiProvider } from '@/contexts/PluginUiContext';
 import AppContent from '@/components/common/AppContent';
 import LicenseGate from '@/components/common/LicenseGate';
+import IpBanGate from '@/components/common/IpBanGate';
 import { FeatherPanelHost } from '@/components/plugins/FeatherPanelHost';
 import { Toaster } from 'sonner';
 
@@ -282,6 +283,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                                                     <PwaInstaller />
                                                     <ReauthDialog />
                                                     <LicenseGate />
+                                                    <IpBanGate />
                                                     <AppContent>{children}</AppContent>
                                                     {/* Below the floating top bar, not on top of its buttons. */}
                                                     <Toaster

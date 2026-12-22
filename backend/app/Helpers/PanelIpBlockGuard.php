@@ -17,16 +17,79 @@
 
 namespace App\Helpers;
 
+use App\App;
+use App\Chat\User;
+use App\Permissions;
 use App\Chat\BlockedIp;
 use App\CloudFlare\CloudFlareRealIP;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Blocks new panel account registration from admin-banned IPs.
+ * Keeps admin-banned IPs out of the panel: every API request (sign-in, open
+ * sessions and API keys included) is refused, not only new registrations.
  */
 class PanelIpBlockGuard
 {
     public const ERROR_CODE = 'IP_BANNED';
+
+    /**
+     * Paths a ban never touches: daemon callbacks, provider webhooks and probes
+     * (infrastructure, not visitors), plus the public settings and translations
+     * the frontend needs to show the "banned" screen.
+     *
+     * @var list<string>
+     */
+    private const EXEMPT_PREFIXES = [
+        '/api/remote',
+        '/api/quilld-remote',
+        '/api/webhooks',
+        '/api/health',
+        '/api/selftest',
+        '/api/system',
+        '/api/manifest.webmanifest',
+    ];
+
+    public static function isExemptPath(string $path): bool
+    {
+        if (!str_starts_with($path, '/api/')) {
+            return true;
+        }
+        foreach (self::EXEMPT_PREFIXES as $prefix) {
+            if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Refuse a request from a banned IP; null when it may proceed.
+     */
+    public static function check(Request $request): ?Response
+    {
+        if (self::isExemptPath($request->getPathInfo())) {
+            return null;
+        }
+
+        try {
+            $block = self::findBlock();
+            if ($block === null || self::isBanManager($request)) {
+                return null;
+            }
+        } catch (\Throwable $e) {
+            // A broken ban list must not take the whole panel down.
+            App::getInstance(true)->getLogger()->error('IP ban check failed: ' . $e->getMessage());
+
+            return null;
+        }
+
+        return ApiResponse::error('Your IP address is banned from this panel', self::ERROR_CODE, 403, [
+            'expires_at' => $block['expires_at'],
+            'reason' => $block['reason'],
+        ]);
+    }
 
     /**
      * @return array{id: int|string, ip: string, reason: ?string, expires_at: ?string}|null
@@ -85,5 +148,23 @@ class PanelIpBlockGuard
         }
 
         return $message;
+    }
+
+    /**
+     * Administrators who can remove bans keep their open session, so a range that
+     * covers their own address can still be corrected in the panel.
+     */
+    private static function isBanManager(Request $request): bool
+    {
+        $token = $request->cookies->get('remember_token');
+        if (!is_string($token) || $token === '') {
+            return false;
+        }
+        $user = User::getUserByRememberToken($token);
+        if ($user === null || ($user['banned'] ?? 'false') === 'true' || ($user['deleted'] ?? 'false') === 'true') {
+            return false;
+        }
+
+        return PermissionHelper::hasPermission((string) $user['uuid'], Permissions::ADMIN_BLOCKED_IPS_DELETE);
     }
 }

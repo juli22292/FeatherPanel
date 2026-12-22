@@ -2158,7 +2158,8 @@
             "VANILLA_TWEAKS_UNAVAILABLE": "Vanilla Tweaks is not reachable right now",
             "MINECRAFT_TOOLS_INVALID": "Check the settings and try again",
             "MINECRAFT_TOOLS_NO_SPELLS": "Select at least one spell",
-            "MINECRAFT_TOOLS_SAVE_FAILED": "Could not save the settings"
+            "MINECRAFT_TOOLS_SAVE_FAILED": "Could not save the settings",
+            "CANNOT_BAN_OWN_IP": "You can't ban your own IP address."
         },
         "global": {}
     },
@@ -15939,7 +15940,7 @@
         },
         "blocked_ips": {
             "title": "Banned IPs",
-            "description": "IPs listed here can't create new panel accounts (password, Discord, or OIDC signup). Existing accounts can still log in; ban the user account separately if needed.",
+            "description": "IPs listed here can't use the panel: sign-in, registration, open sessions and API keys are refused. Administrators who can remove bans keep their open session.",
             "section_quick_add_title": "Ban an IP",
             "section_quick_add_subtitle": "Enter an IPv4/IPv6 address or CIDR and an optional duration timestring",
             "add_label": "IP address or CIDR",
@@ -15953,7 +15954,7 @@
             "search_placeholder": "Search IP or reason…",
             "active_only": "Active only",
             "empty": "No banned IPs yet.",
-            "empty_hint": "Add an IP above to block new registrations from that address.",
+            "empty_hint": "Add an IP above to block it from the panel.",
             "empty_search_title": "No matching bans",
             "empty_search_hint": "Try another search term or clear filters.",
             "list_summary": "{total} bans",
@@ -15965,8 +15966,8 @@
             "status_expired": "Expired",
             "confirm_delete": "Remove the ban for {ip}?",
             "quick_ban": "Ban IP",
-            "quick_ban_title": "Ban IP from registration",
-            "quick_ban_description": "Prevent new accounts from being created from {ip}.",
+            "quick_ban_title": "Ban IP from the panel",
+            "quick_ban_description": "Block {ip} from the whole panel, including sign-in.",
             "quick_ban_submit": "Ban this IP",
             "messages": {
                 "load_failed": "Couldn't load banned IPs.",
@@ -21996,7 +21997,8 @@
             "action_failed": "Could not confirm the account action",
             "manage_on_create": "Set up Linux accounts automatically",
             "manage_on_create_help": "Creates a standard account from the owner's panel username and sets separate passwords for it and root after first boot. Use a Linux Cloud-init template with the QEMU Guest Agent installed.",
-            "manage_on_create_lxc": "Sets up the owner's Linux account and the root password after first boot when the selected Proxmox host has an LXC connector configured."
+            "manage_on_create_lxc": "Sets up the owner's Linux account and the root password after first boot when the selected Proxmox host has an LXC connector configured.",
+            "copy": "Copy password"
         },
         "boot": {
             "title": "Boot",
@@ -25936,5 +25938,13 @@
             "resourceInstalled": "Resource pack saved in {directory}",
             "installFailed": "Could not install the packs"
         }
+    },
+    "ipBan": {
+        "title": "Your IP address is banned",
+        "description": "You can't use this panel from your current IP address. Contact the administrator if you think this is a mistake.",
+        "reason": "Reason",
+        "until": "Banned until",
+        "permanent": "Permanent",
+        "retry": "Try again"
     }
 }

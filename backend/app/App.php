@@ -36,6 +36,7 @@ use App\Runtime\RequestContext;
 use App\Helpers\RateLimitConfig;
 use App\Plugins\PluginIsolation;
 use App\Runtime\RequestLifecycle;
+use App\Helpers\PanelIpBlockGuard;
 use App\Middleware\AuthMiddleware;
 use App\Observability\HealthProbe;
 use App\Observability\HttpMetrics;
@@ -1397,6 +1398,15 @@ class App
                 } else {
                     $request->attributes->set($key, $value);
                 }
+            }
+
+            // Banned IPs are refused before anything else runs, sign-in included.
+            $ipRefusal = PanelIpBlockGuard::check($request);
+            if ($ipRefusal !== null) {
+                $ipRefusal->headers->set('X-Request-ID', RequestContext::id());
+                SentryTelemetry::finishRequest($ipRefusal->getStatusCode());
+
+                return $ipRefusal;
             }
 
             // Disabled panel modules refuse their API before any controller runs.

@@ -18,7 +18,7 @@ ADMIN_USERS_IMPERSONATE=admin.users.impersonate | Admin Users | Impersonate anot
 
 # Banned IPs Permissions
 ADMIN_BLOCKED_IPS_VIEW=admin.blocked_ips.view | Admin Banned IPs | View banned panel IPs
-ADMIN_BLOCKED_IPS_CREATE=admin.blocked_ips.create | Admin Banned IPs | Ban IPs from panel registration
+ADMIN_BLOCKED_IPS_CREATE=admin.blocked_ips.create | Admin Banned IPs | Ban IPs from the panel
 ADMIN_BLOCKED_IPS_DELETE=admin.blocked_ips.delete | Admin Banned IPs | Remove panel IP bans
 
 # Locations Permissions

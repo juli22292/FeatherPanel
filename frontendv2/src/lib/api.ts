@@ -13,6 +13,7 @@ by the Free Software Foundation, either version 3 of the License, or
 See the LICENSE file or <https://www.gnu.org/licenses/>.
 */
 
+import { IP_BANNED_CODE, reportIpBan } from '@/lib/ip-ban';
 import { isAnalyticsPreferenceCookie } from '@/lib/analytics-cookie';
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { getClientSyncHeaders } from '@/lib/clientIdentity';
@@ -143,7 +144,7 @@ const attachWingsQueueInterceptor = (client: AxiosInstance) => {
 const attachCommonResponseInterceptor = (client: AxiosInstance) => {
     client.interceptors.response.use(
         (response) => response,
-        (error: AxiosError<{ error_code?: string; error_message?: string }>) => {
+        (error: AxiosError<{ error_code?: string; error_message?: string; data?: unknown }>) => {
             // Never treat Cloudflare challenges as a logout cookie may still be valid.
             if (isCloudflareChallengeAxios(error)) {
                 return Promise.reject(error);
@@ -151,6 +152,10 @@ const attachCommonResponseInterceptor = (client: AxiosInstance) => {
 
             // Handle common auth state errors
             const errorCode = error.response?.data?.error_code;
+            if (errorCode === IP_BANNED_CODE) {
+                reportIpBan(error.response?.data?.data);
+                return Promise.reject(error);
+            }
             const status = error.response?.status;
             const requestUrl = String(error.config?.url || '');
             // Only force logout on explicit session/auth failures.

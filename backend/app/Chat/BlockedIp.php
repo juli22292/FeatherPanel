@@ -21,7 +21,7 @@ use App\App;
 use App\Helpers\IpAddressMatcher;
 
 /**
- * Persisted panel IP blocklist used to prevent new account registration.
+ * Persisted panel IP blocklist, enforced by App\Helpers\PanelIpBlockGuard.
  */
 class BlockedIp
 {
