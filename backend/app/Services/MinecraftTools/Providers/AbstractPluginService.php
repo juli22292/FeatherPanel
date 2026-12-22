@@ -60,6 +60,12 @@ abstract class AbstractPluginService
      */
     abstract public function getDownloadDetails(string $pluginId, string $versionId): array;
 
+    /** Authors can link any page as download; only a jar can be installed. */
+    protected static function isJar(string $url): bool
+    {
+        return preg_match('#^https?://#i', $url) === 1 && str_ends_with(strtolower((string) parse_url($url, PHP_URL_PATH)), '.jar');
+    }
+
     /**
      * Resolve one redirect of a provider's own download endpoint. Only call this with URLs
      * on the provider's host, never with addresses that plugin authors can choose.

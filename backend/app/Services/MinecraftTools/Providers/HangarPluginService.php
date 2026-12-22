@@ -51,6 +51,8 @@ class HangarPluginService extends AbstractPluginService
                     'limit' => $pageSize,
                     'offset' => ($page - 1) * $pageSize,
                     'query' => empty($query) ? null : $query,
+                    // Without a search the newest projects would come first.
+                    'sort' => empty($query) ? '-downloads' : null,
                 ],
             ]);
 
@@ -107,6 +109,9 @@ class HangarPluginService extends AbstractPluginService
 
         foreach ($data['result'] ?? [] as $version) {
             foreach ($version['downloads'] as $platform => $download) {
+                if (self::downloadUrl($download) === '') {
+                    continue;
+                }
                 if ($platformFilter !== null && $platform !== $platformFilter) {
                     continue;
                 }
@@ -118,7 +123,7 @@ class HangarPluginService extends AbstractPluginService
                     'id' => $platform . '-' . $version['name'],
                     'name' => $version['name'] . ' (' . $platform . ')',
                     'game_versions' => $gameVersions,
-                    'download_url' => $download['downloadUrl'] ?? $download['externalUrl'] ?? '',
+                    'download_url' => self::downloadUrl($download),
                 ];
             }
         }
@@ -145,11 +150,17 @@ class HangarPluginService extends AbstractPluginService
             throw new ProviderException('Platform not found for version');
         }
 
-        $downloadUrl = $file['downloadUrl'] ?? $file['externalUrl'] ?? '';
-
         return [
-            'downloadUrl' => $downloadUrl,
+            'downloadUrl' => self::downloadUrl($file),
             'fileName' => $file['fileInfo']['name'] ?? null,
         ];
+    }
+
+    /** Empty when the version is only linked on another website. */
+    private static function downloadUrl(array $file): string
+    {
+        $external = (string) ($file['externalUrl'] ?? '');
+
+        return $file['downloadUrl'] ?? (self::isJar($external) ? $external : '');
     }
 }

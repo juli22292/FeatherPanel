@@ -125,6 +125,9 @@ class SpigotMCPluginService extends AbstractPluginService
             throw new ProviderException('Failed to fetch plugin download details');
         }
 
+        if ($this->getExternalUrl($data) !== null) {
+            return ['downloadUrl' => ''];
+        }
         $downloadUrl = $data['file']['externalUrl'] ?? '';
         if ($downloadUrl === '') {
             $endpoint = 'https://api.spiget.org/v2/resources/' . rawurlencode($pluginId) . '/download';
@@ -145,13 +148,11 @@ class SpigotMCPluginService extends AbstractPluginService
             return 'https://www.spigotmc.org/resources/' . $plugin['id'];
         }
 
-        // If the external URL likely references an HTML document or Hangar page
-        $externalUrl = $plugin['file']['externalUrl'] ?? '';
-        if (str_ends_with($externalUrl, 'html') || str_contains($externalUrl, 'hangar')) {
-            return 'https://www.spigotmc.org/' . ($plugin['file']['url'] ?? '');
-        }
+        // Hosted elsewhere: often a web page instead of a file. Hosted on SpigotMC: can also be a zip or a script.
+        $installable = ($plugin['external'] ?? false)
+            ? self::isJar((string) ($plugin['file']['externalUrl'] ?? ''))
+            : strtolower((string) ($plugin['file']['type'] ?? '')) === '.jar';
 
-        // Try to download automatically
-        return null;
+        return $installable ? null : 'https://www.spigotmc.org/resources/' . $plugin['id'];
     }
 }

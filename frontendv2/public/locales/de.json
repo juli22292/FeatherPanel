@@ -332,7 +332,7 @@
             "chooseVersion": "{name} installieren",
             "chooseVersionHint": "Wähle die Version für diesen Server.",
             "pluginVersion": "Plugin-Version",
-            "noVersions": "Für die gewählten Filter gibt es keine Version dieses Plugins.",
+            "noVersions": "Mit den gewählten Filtern lässt sich keine Version dieses Plugins direkt installieren. Auf der Website gibt es eventuell weitere.",
             "installedToast": "{file} installiert. Starte den Server neu, um es zu laden.",
             "installFailed": "Plugin konnte nicht installiert werden",
             "nothingInstalled": "Hier sind noch keine Plugins installiert",

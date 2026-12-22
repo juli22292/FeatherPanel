@@ -103,7 +103,8 @@ class PolymartPluginService extends AbstractPluginService
 
         $versions = [];
 
-        foreach ($data['response']['updates'] ?? [] as $version) {
+        // Polymart only hands out the latest file, whatever version is asked for.
+        foreach (array_slice($data['response']['updates'] ?? [], 0, 1) as $version) {
             $versionName = $version['version'];
 
             if (!empty($version['title']) && $version['title'] != $versionName) {
@@ -123,10 +124,43 @@ class PolymartPluginService extends AbstractPluginService
     public function getDownloadDetails(string $pluginId, string $versionId): array
     {
         // Free resources only: paid ones link to Polymart (external_url).
+        $fileName = $this->fileName($this->getDownloadUrl($pluginId));
+        if ($fileName !== null && !str_ends_with(strtolower($fileName), '.jar')) {
+            // Polymart also offers maps, configurations and scripts.
+            return ['downloadUrl' => ''];
+        }
+        // A new link, because looking up the name may have used up the first one.
+        $downloadUrl = $this->getDownloadUrl($pluginId);
+
         return [
-            'downloadUrl' => $this->getDownloadUrl($pluginId),
-            'fileName' => null,
+            'downloadUrl' => $downloadUrl,
+            // Links end in ".../product/<id>/<name>/download".
+            'fileName' => $fileName ?? basename(dirname((string) parse_url($downloadUrl, PHP_URL_PATH))),
         ];
+    }
+
+    /** The API does not tell the file name; the download itself does. */
+    private function fileName(string $url): ?string
+    {
+        if (preg_match('#^https://([a-z0-9-]+\.)*(voxel\.shop|polymart\.org)/#i', $url) !== 1) {
+            return null;
+        }
+        try {
+            $header = $this->client->get($url, ['stream' => true])->getHeaderLine('Content-Disposition');
+        } catch (GuzzleException) {
+            return null;
+        }
+
+        return self::dispositionName($header);
+    }
+
+    public static function dispositionName(string $header): ?string
+    {
+        if (preg_match('/filename\*\s*=\s*[\w-]*\'[\w-]*\'([^;]+)/i', $header, $match) === 1) {
+            return rawurldecode(trim($match[1], " \""));
+        }
+
+        return preg_match('/filename\s*=\s*(?:"([^"]+)"|([^;\s]+))/i', $header, $match) === 1 ? $match[2] ?? $match[1] : null;
     }
 
     public function getDownloadUrl(string $pluginId, ?string $token = null): string

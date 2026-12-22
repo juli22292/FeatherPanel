@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 use App\Services\MinecraftTools\MinecraftTools;
 use App\Services\MinecraftTools\VanillaTweaksVersion;
+use App\Services\MinecraftTools\Providers\PolymartPluginService;
 use PHPUnit\Framework\TestCase;
 
 final class MinecraftToolsTest extends TestCase
@@ -74,5 +75,13 @@ final class MinecraftToolsTest extends TestCase
         self::assertSame('1.21', VanillaTweaksVersion::pickNewest(['1.9.4', '1.21.5', 'custom']));
         self::assertSame('26.1', VanillaTweaksVersion::pickNewest(['1.21.5', '26.1.2']));
         self::assertNull(VanillaTweaksVersion::pickNewest([]));
+    }
+
+    public function testDownloadNamesTellJarsFromOtherFiles(): void
+    {
+        self::assertSame('My Plugin.jar', PolymartPluginService::dispositionName('attachment; filename="My Plugin.jar"'));
+        self::assertSame('map.zip', PolymartPluginService::dispositionName('attachment; filename=map.zip; size=3'));
+        self::assertSame('ä.jar', PolymartPluginService::dispositionName("attachment; filename=\"a.jar\"; filename*=UTF-8''%C3%A4.jar"));
+        self::assertNull(PolymartPluginService::dispositionName('inline'));
     }
 }

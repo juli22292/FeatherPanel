@@ -25897,7 +25897,7 @@
             "chooseVersion": "Install {name}",
             "chooseVersionHint": "Choose the version to put on this server.",
             "pluginVersion": "Plugin version",
-            "noVersions": "This plugin has no version for the selected filters.",
+            "noVersions": "No version of this plugin can be installed directly with the selected filters. Its website may offer more.",
             "installedToast": "{file} installed. Restart the server to load it.",
             "installFailed": "Could not install the plugin",
             "nothingInstalled": "No plugins installed here yet",
