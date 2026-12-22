@@ -11,12 +11,11 @@ concurrency:
 
 jobs:
   lint:
-    if: github.repository == 'MythicalLTD/FeatherPanel'
     name: Backend Lint
     runs-on: ubuntu-latest
     # Same-repo PRs are linted (and auto-fixed) by the push run of their branch;
     # fork PRs cannot be pushed to, so they only get the check.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    if: github.repository == 'MythicalLTD/FeatherPanel' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository)
     permissions:
       contents: write
     defaults:
