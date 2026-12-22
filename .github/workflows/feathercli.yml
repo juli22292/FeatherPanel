@@ -12,6 +12,7 @@ concurrency:
 jobs:
   build:
     name: Build FeatherCli (${{ matrix.rid }})
+    if: github.repository == 'MythicalLTD/FeatherPanel'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -101,6 +102,7 @@ jobs:
   migrate-v1:
     name: Migrate smoke — Pterodactyl v1 (${{ matrix.arch }})
     needs: build
+    if: github.repository == 'MythicalLTD/FeatherPanel'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -237,6 +239,7 @@ jobs:
   migrate-v2:
     name: Migrate smoke — Pterodactyl v2 (${{ matrix.arch }})
     needs: build
+    if: github.repository == 'MythicalLTD/FeatherPanel'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
