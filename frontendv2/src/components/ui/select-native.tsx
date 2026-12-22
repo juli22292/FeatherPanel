@@ -31,6 +31,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                 {description && <Description className='text-muted-foreground mb-2 text-sm'>{description}</Description>}
                 <div className='relative'>
                     <select
+                        aria-label={label}
                         className={cn(
                             'placeholder:text-muted-foreground/50 text-foreground bg-foreground/[0.02] h-9 w-full appearance-none rounded-md border py-1.5 pr-9 pl-3 text-sm transition-colors duration-150 focus:ring-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
                             error

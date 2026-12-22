@@ -37,9 +37,10 @@ interface MinecraftToolGateProps {
 export function MinecraftToolGate({ uuidShort, tool, icon, children }: MinecraftToolGateProps) {
     const { t } = useTranslation();
     const router = useRouter();
-    const { hasPermission, loading, server } = useServerPermissions(uuidShort);
+    const { hasPermission, server } = useServerPermissions(uuidShort);
 
-    if (loading || !server) return <PageLoading />;
+    // A refresh of the server details keeps the page, so open tabs and dialogs stay as they are.
+    if (!server) return <PageLoading />;
 
     const canRead = hasPermission('file.read');
     if (canRead && server.minecraft_tools?.[tool]) return <>{children}</>;

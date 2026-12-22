@@ -436,7 +436,7 @@ test('version manager installs another version', async ({ page, api, signIn }) =
     // The newest finished build is picked, not the preview.
     await expect(page.getByText('Fix a crash')).toBeVisible();
     await page.getByRole('button', { name: 'Install version' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Install version' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Install version' }).click();
     await expect
         .poll(() => api.callsTo('POST', `${SERVER_API}/minecraft-versions/install`).map((call) => call.body))
         .toEqual([{ software: 'purpur', version: '1.21.11', build: '129' }]);

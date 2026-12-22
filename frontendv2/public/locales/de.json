@@ -795,5 +795,17 @@
         "until": "Gesperrt bis",
         "permanent": "Dauerhaft",
         "retry": "Erneut versuchen"
+    },
+    "common": {
+        "accessDenied": "Zugriff verweigert",
+        "cancel": "Abbrechen",
+        "copy": "Kopieren",
+        "create": "Erstellen",
+        "delete": "Löschen",
+        "download": "Herunterladen",
+        "goBack": "Zurück",
+        "loading": "Lädt…",
+        "refresh": "Aktualisieren",
+        "saveChanges": "Änderungen speichern"
     }
 }
