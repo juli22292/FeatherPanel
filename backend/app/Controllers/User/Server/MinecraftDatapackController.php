@@ -99,7 +99,7 @@ class MinecraftDatapackController
         if (!is_array($data)) {
             try {
                 $body = (string) $this->http->get('/assets/resources/json/' . $version . '/' . self::TYPES[$type] . 'categories.json', [
-                    'headers' => $this->headers($request, $type),
+                    'headers' => self::headers($type),
                 ])->getBody();
                 $data = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
                 if (!is_array($data) || !is_array($data['categories'] ?? null)) {
@@ -132,7 +132,7 @@ class MinecraftDatapackController
         $image = Cache::get($cacheKey);
         if (!is_string($image)) {
             try {
-                $response = $this->http->get($path, ['headers' => $this->headers($request, $type), 'http_errors' => false, 'timeout' => 10]);
+                $response = $this->http->get($path, ['headers' => self::headers($type), 'http_errors' => false, 'timeout' => 10]);
                 $body = (string) $response->getBody();
                 $isPng = $response->getStatusCode() === 200 && str_starts_with($body, "\x89PNG");
                 // Remember missing icons too. Base64, because cache files hold JSON.
@@ -179,7 +179,7 @@ class MinecraftDatapackController
         }
 
         try {
-            $files = $this->buildPack($request, $type, $version, $packs);
+            $files = $this->buildPack($type, $version, $packs);
         } catch (\Throwable $e) {
             return $this->failed($e, 'Vanilla Tweaks could not build these packs', 'DATAPACK_BUILD_FAILED');
         }
@@ -210,9 +210,9 @@ class MinecraftDatapackController
     }
 
     /** @return array<string, string> file name => content */
-    private function buildPack(Request $request, string $type, string $version, array $packs): array
+    private function buildPack(string $type, string $version, array $packs): array
     {
-        $headers = $this->headers($request, $type);
+        $headers = self::headers($type);
         $result = json_decode((string) $this->http->post('/assets/server/zip' . $type . '.php', [
             'headers' => $headers,
             'form_params' => ['version' => $version, 'packs' => json_encode($packs)],
@@ -325,11 +325,11 @@ class MinecraftDatapackController
         return ($clean === '' || strtolower($clean) === 'zip' ? $fallback : (string) preg_replace('/\.zip$/i', '', $clean)) . '.zip';
     }
 
-    /** Headers the pack picker of Vanilla Tweaks sends; the request is made for the user's browser. */
-    private function headers(Request $request, string $type): array
+    /** Vanilla Tweaks expects the referer of its pack picker. */
+    private static function headers(string $type): array
     {
         return [
-            'User-Agent' => (string) $request->headers->get('User-Agent', 'FeatherPanel'),
+            'User-Agent' => 'FeatherPanel',
             'Referer' => self::HOST . '/picker/' . $type . '/',
             'X-Requested-With' => 'XMLHttpRequest',
         ];

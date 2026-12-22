@@ -22,22 +22,11 @@ use GuzzleHttp\Client;
 
 class VanillaTweaksVersion
 {
-    /**
-     * Vanilla Tweaks major.minor keys to verify against their CDN.
-     * Includes 26.x (e.g. 26.1) and legacy 1.x releases.
-     */
-    private const SEED_VERSIONS = [
-        '26.1',
-        '1.21',
-        '1.20',
-        '1.19',
-        '1.18',
-        '1.17',
-        '1.16',
-        '1.15',
-        '1.14',
-        '1.13',
-    ];
+    /** Versions of the old numbering; this list no longer grows. */
+    private const LEGACY_VERSIONS = ['1.21', '1.20', '1.19', '1.18', '1.17', '1.16', '1.15', '1.14', '1.13'];
+
+    /** Since 2026 Minecraft versions are "year.release" (26.1, 26.2, ...). */
+    private const FIRST_YEAR = 26;
 
     /**
      * Normalize a Minecraft version to major.minor for Vanilla Tweaks.
@@ -92,36 +81,30 @@ class VanillaTweaksVersion
             return $cached;
         }
 
-        $available = [];
-
-        foreach (self::SEED_VERSIONS as $version) {
-            try {
-                $response = $client->get("/assets/resources/json/{$version}/dpcategories.json", [
-                    'http_errors' => false,
-                ]);
-
-                if ($response->getStatusCode() === 200) {
-                    $available[] = $version;
+        $available = self::LEGACY_VERSIONS;
+        try {
+            for ($year = self::FIRST_YEAR; $year <= (int) date('y'); ++$year) {
+                for ($release = 1; self::exists($client, $year . '.' . $release); ++$release) {
+                    array_unshift($available, $year . '.' . $release);
                 }
-            } catch (\Exception $e) {
-                continue;
             }
+        } catch (\Throwable) {
+            return [];
         }
-
-        usort($available, fn (string $a, string $b) => version_compare($b, $a));
-
-        if ($available !== []) {
-            Cache::put($cacheKey, $available, 60);
-        }
+        Cache::put($cacheKey, $available, 60);
 
         return $available;
     }
 
-    public static function defaultVersion(Client $client): string
+    /** Vanilla Tweaks has no version list, but answers 404 for versions it does not have. */
+    private static function exists(Client $client, string $version): bool
     {
-        $available = self::getAvailableVersions($client);
+        $status = $client->get("/assets/resources/json/{$version}/dpcategories.json", ['http_errors' => false])->getStatusCode();
+        if ($status !== 200 && $status !== 404) {
+            throw new \RuntimeException('Vanilla Tweaks answered with status ' . $status);
+        }
 
-        return $available[0] ?? '26.1';
+        return $status === 200;
     }
 
     /**
