@@ -119,6 +119,8 @@ class ModrinthPluginService extends AbstractPluginService
                 'id' => $version['id'],
                 'name' => $version['name'],
                 'game_versions' => $version['game_versions'] ?? [],
+                'loaders' => $version['loaders'] ?? [],
+                'stable' => ($version['version_type'] ?? 'release') === 'release',
                 'download_url' => self::primaryFile($version['files'] ?? [])['url'] ?? '',
             ];
         }
@@ -185,6 +187,29 @@ class ModrinthPluginService extends AbstractPluginService
 
             return $this->getFallbackMinecraftVersions();
         }
+    }
+
+    /** The published version a file belongs to, or null when Modrinth does not know the file. */
+    public function findByHash(string $sha1): ?array
+    {
+        $response = $this->client->get('version_file/' . $sha1, ['query' => ['algorithm' => 'sha1'], 'http_errors' => false]);
+        if ($response->getStatusCode() === 404) {
+            return null;
+        }
+        $version = json_decode((string) $response->getBody(), true);
+        if ($response->getStatusCode() !== 200 || !isset($version['id'], $version['project_id'])) {
+            throw new ProviderException('Modrinth is not reachable right now');
+        }
+        $project = json_decode((string) $this->client->get('project/' . rawurlencode($version['project_id']))->getBody(), true);
+
+        return [
+            'provider' => PluginProvider::Modrinth->value,
+            'plugin_id' => $version['project_id'],
+            'version_id' => $version['id'],
+            'name' => $project['title'] ?? null,
+            'version_name' => $version['name'] ?? $version['id'],
+            'url' => 'https://modrinth.com/plugin/' . ($project['slug'] ?? $version['project_id']),
+        ];
     }
 
     /** The file Modrinth marks as the main download; others can be sources or extras. */

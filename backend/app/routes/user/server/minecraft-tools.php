@@ -41,6 +41,8 @@ return function (RouteCollection $routes): void {
     $register('minecraft-plugins-search', 'minecraft-plugins/search', 'GET', $plugins('search'), 60);
     $register('minecraft-plugins-versions', 'minecraft-plugins/versions', 'GET', $plugins('versions'), 60);
     $register('minecraft-plugins-installed', 'minecraft-plugins/installed', 'GET', $plugins('installed'), 60);
+    // One request per plugin file that is not known yet.
+    $register('minecraft-plugins-check', 'minecraft-plugins/installed/check', 'POST', $plugins('check'), 240);
     $register('minecraft-plugins-install', 'minecraft-plugins/install', 'POST', $plugins('install'), 20);
     $register('minecraft-plugins-update', 'minecraft-plugins/installed/{id}/update', 'POST', $plugins('update'), 20);
     $register('minecraft-plugins-delete', 'minecraft-plugins/installed/{id}', 'DELETE', $plugins('delete'), 20);

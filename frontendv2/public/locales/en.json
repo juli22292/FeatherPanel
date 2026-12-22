@@ -2158,7 +2158,8 @@
             "VANILLA_TWEAKS_UNAVAILABLE": "Vanilla Tweaks is not reachable right now",
             "MINECRAFT_TOOLS_INVALID": "Check the settings and try again",
             "MINECRAFT_TOOLS_NO_SPELLS": "Select at least one spell",
-            "MINECRAFT_TOOLS_SAVE_FAILED": "Could not save the settings"
+            "MINECRAFT_TOOLS_SAVE_FAILED": "Could not save the settings",
+            "PLUGIN_CHECK_FAILED": "Could not check this plugin"
         },
         "global": {}
     },
@@ -25872,7 +25873,7 @@
             "apiKeyHint": "CurseForge only appears for users once a key is saved. Create one at console.curseforge.com.",
             "apiKeySet": "A key is saved. Leave empty to keep it.",
             "apiKeyRemove": "Remove the saved key",
-            "legacy": "The old addon is still installed. Uninstall it under Plugins: its features are built into the panel now, and the old version does not check permissions per server.",
+            "legacy": "The old addon is still installed. You can keep using it next to the built-in version, but it does not check permissions per server: anyone with access to one server can change plugins on others. Uninstall it under Plugins if you do not need it.",
             "saved": "Settings saved",
             "saveFailed": "Could not save the settings",
             "loadFailed": "Could not load the settings"
@@ -25900,17 +25901,21 @@
             "noVersions": "No version of this plugin can be installed directly with the selected filters. Its website may offer more.",
             "installedToast": "{file} installed. Restart the server to load it.",
             "installFailed": "Could not install the plugin",
-            "nothingInstalled": "No plugins installed here yet",
-            "nothingInstalledHint": "Plugins you install with the plugin manager appear here with their updates.",
+            "nothingInstalled": "No plugins on this server yet",
+            "nothingInstalledHint": "The plugins folder contains no plugin files. Install one under Browse.",
             "installedVersion": "Version {version}",
             "updateTo": "Update to {version}",
             "updateAvailable": "Update available",
-            "otherFiles": "Other plugins in the folder",
-            "otherFilesHint": "These files were added by hand. Manage them in the file manager.",
             "deleteTitle": "Delete {file}?",
             "deleteHint": "The plugin file is removed from the server. Its configuration folder stays.",
             "deleted": "{file} deleted",
-            "deleteFailed": "Could not delete the plugin"
+            "deleteFailed": "Could not delete the plugin",
+            "installedCount": "Plugins on this server ({count})",
+            "installedHint": "All plugin files in the plugins folder. Restart the server to load changes. Plugins without a delete button are managed in the file manager.",
+            "checking": "Checking…",
+            "closedSource": "Closed-Source",
+            "closedSourceHint": "This plugin was not found on Modrinth, Hangar or SpigotMC.",
+            "unknownSource": "Unknown source"
         },
         "datapacks": {
             "title": "Datapack installer",

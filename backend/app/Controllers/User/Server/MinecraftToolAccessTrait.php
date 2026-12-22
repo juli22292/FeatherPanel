@@ -70,7 +70,8 @@ trait MinecraftToolAccessTrait
             return null;
         }
         $data = $response->getData();
-        $entries = is_array($data) ? ($data['contents'] ?? $data) : [];
+        // The daemons wrap their lists differently.
+        $entries = is_array($data) ? ($data['contents'] ?? $data['entries'] ?? $data['files'] ?? $data) : [];
 
         return $this->filterIgnoredEntries($request, $server, $path, array_values(array_filter($entries, 'is_array')));
     }

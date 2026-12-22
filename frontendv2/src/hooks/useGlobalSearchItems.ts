@@ -421,12 +421,16 @@ export function useGlobalSearchItems(open: boolean, query: string) {
             );
             const adminLabel = t('globalSearch.categories.admin');
             items.push(
-                ...navigationToSearchResults(adminItems, 'admin', (item) => {
-                    if (!item.group) return adminLabel;
-                    const key = `navigation.groups.${item.group}`;
-                    const section = t(key);
-                    return section === key ? adminLabel : `${adminLabel} · ${section}`;
-                }),
+                ...navigationToSearchResults(
+                    adminItems.filter((item) => !item.shortcutTo),
+                    'admin',
+                    (item) => {
+                        if (!item.group) return adminLabel;
+                        const key = `navigation.groups.${item.group}`;
+                        const section = t(key);
+                        return section === key ? adminLabel : `${adminLabel} · ${section}`;
+                    },
+                ),
             );
 
             if (pluginRoutes?.admin) {
