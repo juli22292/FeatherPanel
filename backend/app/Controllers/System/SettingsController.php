@@ -25,6 +25,7 @@ use OpenApi\Attributes as OA;
 use App\Runtime\RequestContext;
 use App\Telemetry\UmamiTelemetry;
 use App\Services\License\PanelLicense;
+use App\Services\Security\SecurityPolicy;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -68,6 +69,8 @@ class SettingsController
                 $settings[$key] = $defaultValue;
             }
         }
+        // The sign-up form generates passwords that meet the configured rules.
+        $settings['password_min_length'] = (string) SecurityPolicy::get()['password_min_length'];
         $settings['app_version'] = str_replace('v', '', APP_VERSION);
         $core = [
             'version' => APP_VERSION,

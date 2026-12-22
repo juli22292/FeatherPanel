@@ -20,12 +20,13 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from '@/contexts/SessionContext';
 import { Input } from '@/components/featherui/Input';
 import { Button } from '@/components/featherui/Button';
-import { Mail, Lock, User, ArrowRight } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { useSettings } from '@/contexts/SettingsContext';
 import { GoogleIcon, GitHubIcon, ssoLoginUrl } from '@/components/auth/SsoProviderIcons';
 import { useTranslation } from '@/contexts/TranslationContext';
 import { Captcha } from '@/components/Captcha';
 import { authApi } from '@/lib/api/auth';
+import { generatePassword } from '@/lib/password-generator';
 import axios from 'axios';
 import { getApiErrorCode, getApiErrorMessage, getApiErrorMessageFromPayload } from '@/lib/api-errors';
 import { isCaptchaConfigured, obtainCaptchaResponseToken } from '@/lib/captchaGate';
@@ -67,6 +68,7 @@ export default function RegisterForm() {
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
     const [turnstileKey, setTurnstileKey] = useState(0);
+    const [showPassword, setShowPassword] = useState(false);
 
     const registrationEnabled = settings?.registration_enabled === 'true';
     const showCaptcha = isCaptchaConfigured(settings);
@@ -273,6 +275,12 @@ export default function RegisterForm() {
         }
     };
 
+    // Shown in clear text so it can be written down or copied before signing up.
+    const handleGeneratePassword = () => {
+        setForm((prev) => ({ ...prev, password: generatePassword(Number(settings?.password_min_length)) }));
+        setShowPassword(true);
+    };
+
     const handleTurnstileSuccess = (token: string) => {
         setForm((prev) => ({ ...prev, turnstile_token: token }));
     };
@@ -390,13 +398,40 @@ export default function RegisterForm() {
 
                     <Input
                         label={t('auth.register.password')}
-                        type='password'
+                        type={showPassword ? 'text' : 'password'}
                         value={form.password}
                         onChange={(e) => setForm({ ...form, password: e.target.value })}
                         required
                         autoComplete='new-password'
                         icon={<Lock className='h-5 w-5' />}
                         placeholder={t('auth.register.password_placeholder')}
+                        className='pr-[4.25rem]'
+                        trailing={
+                            <>
+                                <button
+                                    type='button'
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    className='text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] focus-visible:ring-primary/30 flex h-7 w-7 items-center justify-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-none'
+                                    aria-label={t(
+                                        showPassword ? 'auth.register.hide_password' : 'auth.register.show_password',
+                                    )}
+                                    title={t(
+                                        showPassword ? 'auth.register.hide_password' : 'auth.register.show_password',
+                                    )}
+                                >
+                                    {showPassword ? <EyeOff className='h-4 w-4' /> : <Eye className='h-4 w-4' />}
+                                </button>
+                                <button
+                                    type='button'
+                                    onClick={handleGeneratePassword}
+                                    className='text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] focus-visible:ring-primary/30 flex h-7 w-7 items-center justify-center rounded transition-colors focus-visible:ring-2 focus-visible:outline-none'
+                                    aria-label={t('auth.register.generate_password')}
+                                    title={t('auth.register.generate_password')}
+                                >
+                                    <KeyRound className='h-4 w-4' />
+                                </button>
+                            </>
+                        }
                     />
 
                     <Captcha

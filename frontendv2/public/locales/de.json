@@ -111,8 +111,24 @@
             "confirm_reset": "Ein neues Passwort für {username} erstellen? Das bisherige Passwort verliert seine Gültigkeit."
         }
     },
+    "auth": {
+        "register": {
+            "generate_password": "Sicheres Passwort erzeugen",
+            "show_password": "Passwort anzeigen",
+            "hide_password": "Passwort verbergen"
+        },
+        "forgot_password": {
+            "use_two_factor": "Stattdessen 2FA-Code verwenden",
+            "two_factor_title": "Mit 2FA-Code zurücksetzen",
+            "two_factor_subtitle": "Gib den 6-stelligen Code aus deiner Authenticator-App für {email} ein, um ein neues Passwort zu vergeben",
+            "two_factor_submit": "Weiter",
+            "use_email": "Stattdessen E-Mail verwenden"
+        }
+    },
     "errors": {
         "codes": {
+            "TWO_FACTOR_RESET_FAILED": "Der Code wurde nicht akzeptiert. Prüfe E-Mail-Adresse und Code oder fordere einen Link per E-Mail an.",
+            "TWO_FACTOR_RESET_LOCKED": "Zu viele Versuche. Versuche es später erneut oder fordere einen Link per E-Mail an.",
             "INVALID_BACKUP_CONFIRMATION": "Gib die Version der Sicherung ein, um die Wiederherstellung zu bestätigen.",
             "INVALID_FILTER": "Der Filter für das Versandprotokoll ist ungültig.",
             "SYSTEM_TEMPLATE_PROTECTED": "Integrierte Vorlagen können weder umbenannt noch deaktiviert werden.",
