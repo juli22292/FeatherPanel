@@ -1,4 +1,14 @@
 {
+  "1.6.2.5": {
+    "version": "1.6.2.5",
+    "published_at": "2026-12-29",
+    "channel": "stable",
+    "notes": {
+      "en": "- The installer now also moves an official FeatherPanel with an own `docker-compose.override.yml`. Host names set there, for example for nodes, are carried over. The file is kept under a new name because it is no longer needed. Other own settings that would get lost are still refused before anything is changed.\n- A database container that was started with another Compose file of the project no longer stands in the way, as long as data, network and passwords match. If a panel cannot be moved, the message names the container and the file.\n- The emergency switch to the official FeatherPanel keeps these host names too. Renew the host updater once on each server for this, see docs/updates.md.",
+      "de": "- Der Installer stellt jetzt auch ein offizielles FeatherPanel mit eigener `docker-compose.override.yml` um. Dort gesetzte Host-Namen, zum Beispiel für Nodes, übernimmt er. Die Datei bleibt unter neuem Namen erhalten, weil sie nicht mehr gebraucht wird. Andere eigene Einstellungen, die verloren gingen, lehnt er weiterhin ab, bevor sich etwas ändert.\n- Ein Datenbank-Container, der mit einer anderen Compose-Datei des Projekts gestartet wurde, steht nicht mehr im Weg, solange Daten, Netzwerk und Passwörter passen. Lässt sich ein Panel nicht umstellen, nennt die Meldung den Container und die Datei.\n- Auch der Notfall-Wechsel zum offiziellen FeatherPanel behält diese Host-Namen. Dafür muss der Host-Updater auf jedem Server einmal erneuert werden, siehe docs/updates.md."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.6.2.5"
+  },
   "1.6.2.4": {
     "version": "1.6.2.4",
     "published_at": "2026-12-29",

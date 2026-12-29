@@ -69,6 +69,32 @@ FORK_VARIABLES = {"FEATHERPANEL_IMAGE_TAG", "FEATHERPANEL_BIND_ADDRESS", "UPDATE
 MAX_OFFICIAL_FILE = 2 * 1024 * 1024
 
 
+def extra_hosts(config: dict) -> dict[str, list[tuple[str, str]]]:
+    """Fixed host names of each panel service in a rendered Compose file, which writes name=address or name:address."""
+    return {service: [tuple(re.split("[=:]", entry, maxsplit=1)) for entry in config["services"].get(service, {}).get("extra_hosts") or []]
+            for service in SERVICES}
+
+
+def with_extra_hosts(content: str, hosts: dict[str, list[tuple[str, str]]]) -> str:
+    """Add host names to services of one of the official or fork Compose files and keep everything else."""
+    lines = content.splitlines(keepends=True)
+    for service, entries in hosts.items():
+        if not entries:
+            continue
+        for name, address in entries:
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or not re.fullmatch(r"host-gateway|[0-9A-Fa-f.:]+", address):
+                raise RuntimeError(f"The extra host {name} of {service} cannot be kept")
+        position = lines.index(f"  {service}:\n") + 1
+        end = next((number for number in range(position, len(lines)) if re.match(r" {0,2}[^\s#]", lines[number])), len(lines))
+        added = [f'      - "{name}:{address}"\n' for name, address in entries]
+        if "    extra_hosts:\n" in lines[position:end]:
+            position = lines.index("    extra_hosts:\n", position, end) + 1
+        else:
+            added.insert(0, "    extra_hosts:\n")
+        lines[position:position] = added
+    return "".join(lines)
+
+
 # Ed25519 signature verification (RFC 8032), kept in this file so the host
 # updater stays a single script without third-party packages. Same code as
 # deploy/signing/ed25519.py; a unit test checks that both agree.
@@ -756,6 +782,13 @@ class Updater:
         lines.append(f"FEATHERPANEL_PANEL_PORT={port}" if address in ("", "0.0.0.0") else f"FEATHERPANEL_PANEL_PORT={address}:{port}")
         return "\n".join(lines) + "\n"
 
+    def keep_extra_hosts(self, content: bytes) -> bytes:
+        """The panel may only reach its nodes through host names from its Compose file."""
+        text = content.decode()
+        current = extra_hosts(json.loads(run(self.compose() + ["config", "--format", "json"])))
+        return with_extra_hosts(text, {service: [entry for entry in entries if entry[0] != "host.docker.internal"]
+                                       for service, entries in current.items()}).encode()
+
     def check_official_compose(self, content: bytes) -> None:
         """Let Compose read the official file with this panel's settings before anything is changed."""
         with tempfile.TemporaryDirectory(prefix="official-", dir=self.backup_root) as directory:
@@ -848,7 +881,7 @@ class Updater:
                 if version_parts(target) < version_parts(info["upstream"]):
                     raise RuntimeError(f"The official release {target} is older than {info['upstream']}, which this panel is based on")
                 entry["to"] = target
-                compose_file = self.official_file(target, "docker-compose.yml")
+                compose_file = self.keep_extra_hosts(self.official_file(target, "docker-compose.yml"))
                 installer = self.official_file(target, "installer/install.bash")
                 if b"--refresh-docker-updater-only" not in installer:
                     raise RuntimeError("The official installer cannot set up its host updater")

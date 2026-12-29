@@ -48,8 +48,9 @@ FORK_IMAGE = "ghcr.io/juli22292/featherpanel-{}:{}"
 OFFICIAL_IMAGE_PATTERN = r"ghcr\.io/mythicalltd/featherpanel-{}:(latest|v\d+\.\d+\.\d+(\.\d+)?)"
 ALL_SERVICES = ("mysql", "redis", *SERVICES)
 CONTAINERS = {service: "featherpanel_" + service.replace("-", "_") for service in ALL_SERVICES}
-OVERRIDES = ("docker-compose.override.yml", "docker-compose.override.yaml", "compose.override.yml",
-             "compose.override.yaml", "compose.yml", "compose.yaml")
+# Compose reads these by itself next to docker-compose.yml, or instead of it.
+OVERRIDES = ("docker-compose.override.yml", "docker-compose.override.yaml", "compose.override.yml", "compose.override.yaml")
+REPLACEMENTS = ("compose.yml", "compose.yaml")
 # Rows in these tables are never removed by a move.
 COUNTED = ("users", "servers", "nodes", "allocations", "locations", "spells", "databases", "vm_instances")
 IMAGE_SPACE = 6 * 1024 ** 3
@@ -197,17 +198,20 @@ class Installer(updater.Updater):
     # --- Official panel ---------------------------------------------------------
 
     @staticmethod
-    def rendered(compose_file: Path, content_env: str) -> dict:
+    def rendered(compose_files: list[Path], content_env: str) -> dict:
         with tempfile.TemporaryDirectory(prefix="featherpanel-check-") as directory:
             env_file = Path(directory) / ".env"
             env_file.touch(mode=0o600)
             env_file.write_text(content_env)
             return json.loads(run(["docker", "compose", "--project-name", "featherpanel", "--project-directory", str(ROOT),
-                                   "--env-file", str(env_file), "-f", str(compose_file), "config", "--format", "json"]))
+                                   "--env-file", str(env_file), *(part for path in compose_files for part in ("-f", str(path))),
+                                   "config", "--format", "json"]))
 
     @staticmethod
     def customizations(old: dict, new: dict) -> list[str]:
-        """Changes an operator made to the official Compose file that the new file does not contain."""
+        """Changes an operator made to the official Compose file that the new file does not contain.
+
+        Host names are left out where new_compose() carries them over."""
         found = [f"zusätzlicher Dienst {name}" for name in old["services"] if name not in new["services"]]
         found += [f"Abschnitt {key}" for key in old if key not in ("services", "name") and old[key] != new.get(key)]
         for name, service in old["services"].items():
@@ -219,12 +223,70 @@ class Installer(updater.Updater):
                     continue
                 if key == "ports" and name == "frontendv2":
                     continue
-                if key == "environment":
+                if key == "extra_hosts" and name in SERVICES:
+                    known = dict(updater.extra_hosts(new)[name])
+                    found += [f"{name}: Host-Eintrag {host}" for host, address in updater.extra_hosts(old)[name]
+                              if known.get(host, address) != address]
+                elif key == "environment":
                     found += [f"{name}: {variable}" for variable, setting in value.items()
                               if variable != "DOCKER_UPDATER_TOKEN" and target.get(key, {}).get(variable, "") != setting]
                 elif value != target.get(key):
                     found.append(f"{name}: {key}")
         return found
+
+    def override(self) -> Path | None:
+        """The operator's own Compose file next to the official one."""
+        for name in REPLACEMENTS:
+            if (ROOT / name).exists():
+                raise Stop(f"{ROOT / name} ersetzt die offizielle docker-compose.yml. Das kann der Installer nicht übernehmen.")
+        found = [ROOT / name for name in OVERRIDES if (ROOT / name).exists()]
+        if len(found) > 1:
+            raise Stop("Es gibt mehrere Dateien mit eigenen Docker-Anpassungen, Docker benutzt aber nur eine davon:\n  "
+                       + "\n  ".join(map(str, found)))
+        return found[0] if found else None
+
+    def check_origin(self, containers: dict[str, dict], override: Path | None) -> bool:
+        """The panel was started with the files that are checked here. Returns whether the override was one of them."""
+        used = {}
+        for service, container in containers.items():
+            labels = container["Config"].get("Labels") or {}
+            used[service] = labels.get("com.docker.compose.project.config_files", "")
+            if labels.get("com.docker.compose.project") != "featherpanel" or labels.get("com.docker.compose.service") != service:
+                raise Stop(f"Der Container {CONTAINERS[service]} gehört nicht zum Docker-Projekt featherpanel.\n"
+                           "Der Installer kann nur Installationen umstellen, die mit dem offiziellen Installer gemacht wurden.")
+        # Database and Redis keep their containers in a move. What matters about them is checked in check_container().
+        plain, combined = str(self.compose_file), f"{self.compose_file},{override}"
+        for service in SERVICES:
+            if used[service] != used["backend"] or used[service] not in ((plain, combined) if override else (plain,)):
+                raise Stop(f"Der Container {CONTAINERS[service]} wurde mit anderen Dateien gestartet als erwartet:\n"
+                           f"  benutzt:  {used[service] or 'unbekannt'}\n  erwartet: {combined if override else plain}\n"
+                           "Schicke diese Meldung deinem Anbieter.")
+        return used["backend"] == combined
+
+    def new_compose(self, old: dict, new: dict, content_env: str) -> tuple[str, list[str]]:
+        """This version's Compose file with the operator's host names, and what was added."""
+        known = updater.extra_hosts(new)
+        hosts = {service: [entry for entry in entries if entry not in known[service]]
+                 for service, entries in updater.extra_hosts(old).items()}
+        content = (self.source / "docker-compose.yml").read_text()
+        if not any(hosts.values()):
+            return content, []
+        try:
+            content = updater.with_extra_hosts(content, hosts)
+        except RuntimeError as error:
+            raise Stop("Ein eigener Host-Eintrag in den Docker-Anpassungen lässt sich nicht übernehmen.") from error
+        # Compose has to read exactly the additions and nothing else.
+        with tempfile.TemporaryDirectory(prefix="featherpanel-check-") as directory:
+            path = Path(directory) / "docker-compose.yml"
+            path.write_text(content)
+            result = self.rendered([path], content_env)
+        found = updater.extra_hosts(result)
+        for config in (result, new):
+            for service in SERVICES:
+                config["services"][service].pop("extra_hosts", None)
+        if result != new or any(sorted(found[service]) != sorted(known[service] + hosts[service]) for service in SERVICES):
+            raise RuntimeError("The extra hosts could not be added to the Compose file")
+        return content, sorted({name for entries in hosts.values() for name, _ in entries})
 
     @staticmethod
     def published(container: dict) -> tuple[str, str]:
@@ -257,11 +319,8 @@ class Installer(updater.Updater):
             if container is None or not container["State"]["Running"]:
                 raise Stop(f"Der Container {CONTAINERS[service]} läuft nicht. Dein Panel muss vor dem Umstieg vollständig laufen.\n"
                            "Aktualisiere oder starte es zuerst normal und führe den Installer dann noch einmal aus.")
-            labels = container["Config"].get("Labels") or {}
-            if (labels.get("com.docker.compose.project") != "featherpanel"
-                    or labels.get("com.docker.compose.project.config_files") != str(self.compose_file)):
-                raise Stop(f"Das Panel wurde nicht mit {self.compose_file} gestartet.\n"
-                           "Der Installer kann nur Installationen umstellen, die mit dem offiziellen Installer gemacht wurden.")
+        override = self.override()
+        override_used = self.check_origin(containers, override)
         for service in ("backend", "frontendv2", "mcp"):
             health = (containers[service]["State"].get("Health") or {}).get("Status")
             if health != "healthy":
@@ -279,18 +338,19 @@ class Installer(updater.Updater):
         if version_parts(current) < version_parts(OLDEST_OFFICIAL):
             raise Stop(f"Installiert ist das offizielle FeatherPanel {current}. Aktualisiere es zuerst normal auf {UPSTREAM_VERSION}.")
 
-        for name in OVERRIDES:
-            if (ROOT / name).exists():
-                raise Stop(f"{ROOT / name} enthält eigene Docker-Anpassungen. Die würden beim Umstieg verloren gehen.")
         content = self.env_file.read_text() if self.env_file.is_file() else ""
-        old = self.rendered(self.compose_file, content)
-        new = self.rendered(self.source / "docker-compose.yml", self.new_environment())
+        new_content = self.new_environment()
+        old = self.rendered([self.compose_file, *([override] if override else [])], content)
+        new = self.rendered([self.source / "docker-compose.yml"], new_content)
         changed = self.customizations(old, new)
         if changed:
-            raise Stop("Die docker-compose.yml wurde angepasst oder ist veraltet. Das würde beim Umstieg verloren gehen:\n  "
+            files = f"docker-compose.yml oder {override.name}" if override else "docker-compose.yml"
+            raise Stop(f"Es gibt eigene Anpassungen in {files}, oder die Datei ist veraltet. Das würde beim Umstieg verloren gehen:\n  "
                        + "\n  ".join(changed) + "\nAktualisiere das Panel zuerst normal. Eigene Anpassungen müssen vorher heraus.")
         for service, container in containers.items():
             self.check_container(service, container, new["services"][service])
+
+        compose_content, hosts = self.new_compose(old, new, new_content)
 
         if self.migrations() is None:
             raise Stop("Die Datenbank des Panels antwortet nicht mit dem Passwort aus dem Container.")
@@ -305,7 +365,8 @@ class Installer(updater.Updater):
             raise Stop("Port 9418 ist von einem anderen Programm belegt. Er wird für den Updater gebraucht.")
         self.check_space()
         address, port = self.published(containers["frontendv2"])
-        return {"version": current, "address": address, "port": port, "counts": self.counts()}
+        return {"version": current, "address": address, "port": port, "counts": self.counts(),
+                "compose": compose_content, "hosts": hosts, "override": override.name if override else None, "override_used": override_used}
 
     @staticmethod
     def check_container(service: str, container: dict, target: dict) -> None:
@@ -439,11 +500,17 @@ class Installer(updater.Updater):
                 counts, before = self.counts(), self.migrations()
                 backup = self.backup(facts["version"])
                 entry["backup"] = backup.name
+                if facts["override"]:
+                    # Its settings are in the new file. Under its old name Compose would still read it.
+                    entry["override"] = {"name": facts["override"], "used": facts["override_used"],
+                                         "kept": f"{facts['override']}.vor-umstieg-{backup.name[:8]}"}
 
                 step("switch", f"[4/5] Starte {self.tag}. Der erste Start passt die Datenbank an und dauert ein paar Minuten ...")
                 changed = True
-                self.write_file(self.compose_file, (self.source / "docker-compose.yml").read_bytes(), 0o644)
+                self.write_file(self.compose_file, facts["compose"].encode(), 0o644)
                 self.write_file(self.env_file, environment_file.encode(), 0o600)
+                if facts["override"]:
+                    (ROOT / entry["override"]["name"]).rename(ROOT / entry["override"]["kept"])
                 run(self.compose() + ["start", "redis"])
                 run(self.compose() + ["up", "-d", "--no-build", "--no-deps", "--pull", "never", *SERVICES])
                 self.wait_healthy(self.tag, "ghcr.io/juli22292/")
@@ -544,6 +611,13 @@ class Installer(updater.Updater):
                 run(["docker", "rm", "--force", CONTAINERS[service]])
         shutil.copy2(directory / "docker-compose.yml", self.compose_file)
         shutil.copy2(directory / "panel.env", self.env_file)
+        official = self.compose()
+        override = entry.get("override")
+        if override:
+            if (ROOT / override["kept"]).exists():
+                (ROOT / override["kept"]).rename(ROOT / override["name"])
+            if override["used"]:
+                official += ["-f", str(ROOT / override["name"])]
         run(self.compose() + ["stop", "redis"])
         for _ in range(60):
             if self.migrations() is not None:
@@ -553,7 +627,7 @@ class Installer(updater.Updater):
         for reference, identifier in entry["images"].values():
             run(["docker", "tag", identifier, reference])
         run(self.compose() + ["start", "redis"])
-        run(self.compose() + ["up", "-d", "--no-build", "--no-deps", "--pull", "never", *SERVICES])
+        run(official + ["up", "-d", "--no-build", "--no-deps", "--pull", "never", *SERVICES])
 
     def recover(self) -> None:
         """After a reboot or crash in the middle of a move."""
@@ -796,10 +870,15 @@ def handle_official(installer: Installer, arguments: argparse.Namespace) -> int:
     say("Gefunden: das offizielle FeatherPanel. Ich prüfe, ob es sich umstellen lässt. Dabei ändert sich nichts ...")
     facts = installer.check_official()
     counts = facts["counts"]
+    own = ""
+    if facts["hosts"]:
+        own += f"\n  - Übernommen:    deine Host-Einträge {', '.join(facts['hosts'])}"
+    if facts["override"]:
+        own += f"\n  - Umbenannt:     {facts['override']}, die Datei wird danach nicht mehr gebraucht"
     say(f"""
 Alles passt. Das passiert beim Umstieg:
   - Version:       offizielles {facts['version']} wird zu {installer.tag}
-  - Bleibt:        {counts.get('users', 0)} Benutzer, {counts.get('servers', 0)} Server, {counts.get('nodes', 0)} Nodes, alle Einstellungen, Port {facts['port']}
+  - Bleibt:        {counts.get('users', 0)} Benutzer, {counts.get('servers', 0)} Server, {counts.get('nodes', 0)} Nodes, alle Einstellungen, Port {facts['port']}{own}
   - Offline:       das Panel für etwa 5 bis 10 Minuten. Gameserver laufen weiter.
   - Sicherung:     vollständig unter {installer.backup_root}
   - Bei Fehlern:   dein bisheriges Panel kommt automatisch zurück.

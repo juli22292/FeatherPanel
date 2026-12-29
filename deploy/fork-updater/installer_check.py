@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of install.sh on a disposable machine with root, systemd and Docker.
 
-    sudo python3 installer_check.py move <official version> [--local-images]
+    sudo python3 installer_check.py move <official version> [--local-images] [--own-settings] [--quick] [--round-trip]
     sudo python3 installer_check.py new [--without-docker]
 
 "move" installs an official FeatherPanel, checks what the installer refuses, lets moves fail and
@@ -30,6 +30,30 @@ from official_switch_check import MARKER, OFFICIAL_SERVICE, FORK_SERVICE, active
 
 ROOT = installer.ROOT
 PORT = "4839"
+OVERRIDE = ROOT / "docker-compose.override.yml"
+OWN_HOSTS = {"node.example.org": "192.0.2.7", "node-v6.example.org": "2001:db8::7"}
+# Written by hand on a real server: mostly settings that are official by now, and host names of the nodes.
+OWN_SETTINGS = """services:
+  mysql:
+    healthcheck:
+      test: ["CMD-SHELL", "mariadb-admin ping -h localhost -u root -p\\"$$MARIADB_ROOT_PASSWORD\\""]
+      timeout: 20s
+      retries: 10
+
+  redis:
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-featherpanel_redis}
+
+  backend:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "node.example.org:192.0.2.7"
+      - "node-v6.example.org:2001:db8::7"
+
+  frontendv2:
+    ports: !override
+      - "${FEATHERPANEL_BIND_ADDRESS:-127.0.0.1}:${FEATHERPANEL_PANEL_PORT:-4831}:80"
+"""
 
 
 def tag() -> str:
@@ -49,7 +73,15 @@ def install(*options: str, success: bool = True) -> str:
 
 
 def compose(*arguments: str) -> str:
-    return sh("docker", "compose", "--project-directory", str(ROOT), "-f", str(ROOT / "docker-compose.yml"), *arguments)
+    """Like "docker compose" by hand in the panel's directory, which also reads an override file."""
+    files = ["-f", str(ROOT / "docker-compose.yml"), *(["-f", str(OVERRIDE)] if OVERRIDE.exists() else [])]
+    return sh("docker", "compose", "--project-directory", str(ROOT), *files, *arguments)
+
+
+def own_hosts() -> bool:
+    # /etc/hosts would leave out the IPv6 address on machines without IPv6.
+    entries = json.loads(sh("docker", "inspect", "--format", "{{json .HostConfig.ExtraHosts}}", "featherpanel_backend")) or []
+    return {f"{name}:{address}" for name, address in OWN_HOSTS.items()} <= set(entries)
 
 
 def data() -> str:
@@ -79,7 +111,7 @@ def official_runs(message: str, before: str) -> None:
     expect(not installer.UNIT_FILE.exists() and not installer.STAGE.exists(), "the installer left no service behind")
 
 
-def install_official(version: str, local_images: bool) -> None:
+def install_official(version: str, local_images: bool, own_settings: bool) -> None:
     ROOT.mkdir(parents=True)
     if not local_images:
         for service in installer.SERVICES:
@@ -94,7 +126,19 @@ def install_official(version: str, local_images: bool) -> None:
     (ROOT / ".env").write_text('# Eigene Zeile\nMARIADB_ROOT_PASSWORD="check-root"\nMARIADB_PASSWORD="check-panel"\nREDIS_PASSWORD="check-redis"\n'
                                f'DOCKER_UPDATER_TOKEN="check-token-0123456789"\nFEATHERPANEL_PANEL_PORT={PORT}\n')
     (ROOT / ".env").chmod(0o600)
-    compose("up", "-d", "--pull", "missing")
+    if own_settings:
+        with (ROOT / ".env").open("a") as stream:
+            stream.write("FEATHERPANEL_BIND_ADDRESS=0.0.0.0\n")
+        OVERRIDE.write_text(OWN_SETTINGS)
+        # The database container is older than the rest and comes from another file of the project.
+        other = ROOT / "docker-compose.v2.git.yml"
+        with urllib.request.urlopen(f"{base}/{other.name}", timeout=60) as response:
+            other.write_bytes(response.read())
+        sh("docker", "compose", "--project-directory", str(ROOT), "-f", str(other), "up", "-d", "--no-deps", "mysql")
+        compose("up", "-d", "--pull", "missing", "--no-recreate")
+        origin = sh("docker", "inspect", "--format", '{{index .Config.Labels "com.docker.compose.project.config_files"}}', "featherpanel_mysql")
+        expect(origin == str(other), "the database runs from another Compose file")
+    compose("up", "-d", "--pull", "missing", "--no-recreate")
     wait(healthy, f"the official {version} runs", 700)
     # A full official installation brings socat along; without it the official updater only restarts forever.
     if not shutil.which("socat"):
@@ -124,9 +168,18 @@ def refusals() -> None:
             print(f"  before: {current}\n  after:  {after}", flush=True)
         expect(text in output and "Es wurde nichts geändert" in output and after == current, f"refused: {message}")
 
-    (ROOT / "docker-compose.override.yml").write_text("services: {}\n")
-    refused("an override file", "eigene Docker-Anpassungen")
-    (ROOT / "docker-compose.override.yml").unlink()
+    own = OVERRIDE.read_text() if OVERRIDE.exists() else None
+    if own:
+        expect(all(name in output for name in OWN_HOSTS) and own_hosts(), "the check names the own hosts")
+    OVERRIDE.write_text((own or "services:\n  backend:\n").replace("  backend:\n", "  backend:\n    labels:\n      eigenes: label\n"))
+    refused("an override file with other settings", "backend: labels")
+    if own:
+        OVERRIDE.write_text(own)
+    else:
+        OVERRIDE.unlink()
+    (ROOT / "compose.yaml").write_text("services: {}\n")
+    refused("another main Compose file", "ersetzt die offizielle docker-compose.yml")
+    (ROOT / "compose.yaml").unlink()
     (ROOT / "docker-compose.yml").write_text(files["docker-compose.yml"].replace(
         "TRUST_PROXY_HEADERS=true", "TRUST_PROXY_HEADERS=true\n      - EIGENE_VARIABLE=1").replace(
         "  redis:\n    image", "  eigener:\n    image: redis\n\n  redis:\n    image", 1))
@@ -147,10 +200,12 @@ def refusals() -> None:
 
 
 def failed_moves(before: str) -> None:
-    files = {name: (ROOT / name).read_bytes() for name in ("docker-compose.yml", ".env")}
+    files = {path.name: path.read_bytes() for path in ROOT.iterdir() if path.is_file()}
 
     def unchanged() -> None:
-        expect({name: (ROOT / name).read_bytes() for name in files} == files, "Compose file and settings are unchanged")
+        expect({path.name: path.read_bytes() for path in ROOT.iterdir() if path.is_file()} == files, "Compose files and settings are unchanged")
+        if OVERRIDE.exists():
+            expect(own_hosts(), "the own hosts are back")
         expect(sh("docker", "exec", "featherpanel_backend", "cat", "public/attachments/check.txt") == "keep", "files in the volumes are kept")
 
     print("An error after the switch", flush=True)
@@ -197,6 +252,7 @@ def failed_moves(before: str) -> None:
 
 
 def move(before: str) -> None:
+    own = own_hosts()
     output = install("--ja")
     expect("Fertig. Dein Panel läuft jetzt mit" in output and "Hinweis:" not in output, "the move succeeded without a warning")
     expect("FP-" in output, "the installation ID is shown")
@@ -209,6 +265,7 @@ def move(before: str) -> None:
            "the fork's updater replaced the official one")
     ports = sh("docker", "port", "featherpanel_frontendv2")
     expect(f"0.0.0.0:{PORT}" in ports, f"the panel is reachable as before ({ports})")
+    expect(own_hosts() == own and not OVERRIDE.exists(), "own hosts are kept without the override file")
     expect("# Eigene Zeile" in (ROOT / ".env").read_text(), "own lines in the settings are kept")
     expect(sh("docker", "exec", "featherpanel_backend", "sh", "-c",
               "curl -s -o /dev/null -w '%{http_code}' -H \"X-Featherpanel-Update-Token: $DOCKER_UPDATER_TOKEN\" http://host.docker.internal:9418/history") == "200",
@@ -219,15 +276,17 @@ def move(before: str) -> None:
     # Later "docker compose up -d" by hand must not lose the database or the port.
     compose("up", "-d", "--pull", "never")
     wait(healthy, "docker compose up -d by hand works")
-    expect(data() == before, "no data was lost")
+    expect(data() == before and own_hosts() == own, "no data and no own hosts were lost")
 
 
 def round_trip(before: str) -> None:
     print("Emergency switch back to the official release and a second move", flush=True)
+    own = own_hosts()
     print(sh("python3", "/etc/featherpanel/fork-updater/updater.py", "--config", "/etc/featherpanel/fork-updater/config.json", "--switch-to-official"), flush=True)
     wait(lambda: active(OFFICIAL_SERVICE) and not active(FORK_SERVICE), "the official updater runs", 60)
     time.sleep(8)
     official_runs("the official panel runs again", before)
+    expect(own_hosts() == own, "own hosts are kept")
     expect(f"0.0.0.0:{PORT}" in sh("docker", "port", "featherpanel_frontendv2"), "the panel is reachable as before")
     move(before)
 
@@ -265,7 +324,7 @@ def main() -> None:
     else:
         global OFFICIAL_TABLES
         local = "--local-images" in sys.argv
-        install_official(sys.argv[2], local)
+        install_official(sys.argv[2], local, "--own-settings" in sys.argv)
         OFFICIAL_TABLES = sql("SHOW TABLES").splitlines()
         before = data()
         refusals()

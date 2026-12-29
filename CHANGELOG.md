@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.6.2.5 (ServerPanel)
+
+- The installer now also moves an official FeatherPanel with an own `docker-compose.override.yml`. Host names set there, for example for nodes, are carried over. The file is kept under a new name because it is no longer needed. Other own settings that would get lost are still refused before anything is changed.
+- A database container that was started with another Compose file of the project no longer stands in the way, as long as data, network and passwords match. If a panel cannot be moved, the message names the container and the file.
+- The emergency switch to the official FeatherPanel keeps these host names too. Renew the host updater once on each server for this, see docs/updates.md.
+
 ## v1.6.2.4 (ServerPanel)
 
 - One installer for everything: `install.sh` finds out by itself what is on the server. Without a panel it installs this version. An official FeatherPanel is checked, backed up completely and moved to this version, with all accounts, servers, nodes and settings and under the same address. If this version is already there, it only sets up or renews the host updater.

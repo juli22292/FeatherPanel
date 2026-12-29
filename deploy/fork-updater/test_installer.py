@@ -87,6 +87,50 @@ class InstallerTests(unittest.TestCase):
         old["services"]["extra"] = {}
         self.assertEqual(self.instance.customizations(old, new), ["zusätzlicher Dienst extra", "backend: OWN", "backend: labels"])
 
+    def test_own_hosts_are_added_to_the_compose_file(self):
+        content = (HERE.parent.parent / "docker-compose.yml").read_text()
+        hosts = {"backend": [("node.example.org", "192.0.2.7"), ("v6", "2001:db8::7")], "async-runner": [("node.example.org", "192.0.2.7")], "mcp": []}
+        result = installer.updater.with_extra_hosts(content, hosts)
+        self.assertIn('  extra_hosts:\n      - "node.example.org:192.0.2.7"\n      - "v6:2001:db8::7"\n      - "host.docker.internal:host-gateway"\n', result)
+        self.assertIn('  async-runner:\n    extra_hosts:\n      - "node.example.org:192.0.2.7"\n    image', result)
+        added = [line for line in result.splitlines() if line not in content.splitlines()]
+        self.assertEqual(len(result.splitlines()), len(content.splitlines()) + 4)
+        self.assertEqual(len(added), 3)
+        self.assertEqual(installer.updater.with_extra_hosts(content, {"backend": []}), content)
+        for bad in (("a b", "192.0.2.7"), ("a", '1"\n    privileged: true'), ("a", "")):
+            with self.subTest(bad), self.assertRaises(RuntimeError):
+                installer.updater.with_extra_hosts(content, {"backend": [bad]})
+
+    def test_only_own_hosts_that_cannot_be_kept_are_refused(self):
+        new = {"services": {"backend": {"extra_hosts": ["host.docker.internal=host-gateway"]}, "mysql": {}}}
+        old = {"services": {"backend": {"extra_hosts": ["host.docker.internal:host-gateway", "node:2001:db8::7"]}, "mysql": {}}}
+        self.assertEqual(self.instance.customizations(old, new), [])
+        old["services"]["backend"]["extra_hosts"] = ["host.docker.internal=10.0.0.1"]
+        old["services"]["mysql"]["extra_hosts"] = ["node=10.0.0.1"]
+        self.assertEqual(self.instance.customizations(old, new), ["backend: Host-Eintrag host.docker.internal", "mysql: extra_hosts"])
+
+    def test_the_files_the_panel_was_started_with(self):
+        plain, override = str(self.root / "docker-compose.yml"), self.root / "docker-compose.override.yml"
+
+        def containers(files, **other):
+            return {service: {"Config": {"Labels": {
+                "com.docker.compose.project": "featherpanel", "com.docker.compose.service": service,
+                "com.docker.compose.project.config_files": other.get(service, files)}}} for service in installer.ALL_SERVICES}
+        self.assertIsNone(self.instance.override())
+        self.assertFalse(self.instance.check_origin(containers(plain, mysql="/other.yml"), None))
+        self.assertFalse(self.instance.check_origin(containers(plain), override))
+        self.assertTrue(self.instance.check_origin(containers(f"{plain},{override}", mysql="/other.yml"), override))
+        for files, other, own in ((f"{plain},{override}", {}, None), ("/other.yml", {}, None), (plain, {"mcp": f"{plain},{override}"}, override)):
+            with self.subTest(files), self.assertRaisesRegex(installer.Stop, "anderen Dateien"):
+                self.instance.check_origin(containers(files, **other), own)
+        override.write_text("services: {}\n")
+        self.assertEqual(self.instance.override(), override)
+        for name in ("compose.override.yml", "compose.yaml"):
+            (self.root / name).write_text("services: {}\n")
+            with self.subTest(name), self.assertRaises(installer.Stop):
+                self.instance.override()
+            (self.root / name).unlink()
+
     def test_backups_from_before_a_move_are_not_offered(self):
         updates = [{"id": "a" * 32, "action": "update", "result": "success", "from": "v1.6.2.3", "to": "v1.6.2.4", "backup": "b" * 32}]
         (self.instance.backup_root / ("b" * 32)).mkdir(parents=True)

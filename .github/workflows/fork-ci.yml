@@ -139,7 +139,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ['move v1.6.0 --round-trip', 'move v1.5.0 --quick', 'new --without-docker']
+        scenario: ['move v1.6.0 --own-settings --round-trip', 'move v1.5.0 --quick', 'new --without-docker']
     steps:
       - uses: actions/checkout@v4
         with:
