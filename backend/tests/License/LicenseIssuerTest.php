@@ -28,6 +28,7 @@ class LicenseIssuerTest extends TestCase
         ConfigInterface::PANEL_LICENSE_ISSUED,
         ConfigInterface::PANEL_LICENSE_GITHUB_TOKEN,
         ConfigInterface::PANEL_LICENSE_REVOKED,
+        ConfigInterface::PANEL_LICENSE_CONTROL,
     ];
 
     private string $seed;

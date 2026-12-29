@@ -33,6 +33,8 @@ const ACTION_KEYS: Record<string, string> = {
     api_key: 'auth.reauth.actions.api_key',
     custom_js: 'auth.reauth.actions.custom_js',
     panel_restore: 'serverpanel_update_history.reauth',
+    panel_official: 'license.official.reauth',
+    license_control: 'license.issuer.controlReauth',
     account_security: 'auth.reauth.actions.account_security',
 };
 

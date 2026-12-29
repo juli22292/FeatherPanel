@@ -107,3 +107,4 @@ backend/tests/Middleware/*
 !backend/tests/Middleware/AdminMiddlewareErrorPayloadTest.php
 !backend/tests/Middleware/ApiClientPublicKeyAuthTest.php
 !backend/tests/Middleware/NodeVisibilityRestrictedAdminTest.php
+__pycache__/

@@ -294,5 +294,102 @@ class ForkUpdaterTests(unittest.TestCase):
         self.assertEqual(self.instance.env_file.stat().st_mode & 0o777, 0o600)
 
 
+class OfficialMoveTests(unittest.TestCase):
+    """Parts of the move to the official release; official_switch_check.py runs the whole move on a real panel."""
+
+    setUp = ForkUpdaterTests.setUp
+
+    def test_settings_are_carried_over_without_the_ones_of_this_fork(self):
+        self.instance.env_file.write_text(
+            "# comment\nMARIADB_PASSWORD=keep=me\nFEATHERPANEL_IMAGE_TAG=v1.6.2.2\nFEATHERPANEL_BIND_ADDRESS='127.0.0.1'\nFEATHERPANEL_PANEL_PORT=4900\n")
+        lines = self.instance.official_environment().splitlines()
+        self.assertIn("MARIADB_PASSWORD=keep=me", lines)
+        self.assertIn("FEATHERPANEL_PANEL_PORT=127.0.0.1:4900", lines)
+        self.assertFalse([line for line in lines if line.startswith(("FEATHERPANEL_IMAGE_TAG", "FEATHERPANEL_BIND_ADDRESS"))])
+
+    def test_a_panel_without_settings_stays_local(self):
+        self.instance.env_file.write_text("MARIADB_PASSWORD=x\n")
+        self.assertIn("FEATHERPANEL_PANEL_PORT=127.0.0.1:4831", self.instance.official_environment())
+        self.instance.env_file.write_text("FEATHERPANEL_BIND_ADDRESS=0.0.0.0\n")
+        self.assertIn("FEATHERPANEL_PANEL_PORT=4831", self.instance.official_environment().splitlines())
+
+    def official_config(self, **changes):
+        services = {service: {"image": updater.OFFICIAL_IMAGE.format(service),
+                              "volumes": [{"type": "volume", "source": "featherpanel_config"}]} for service in updater.SERVICES}
+        for service, image in changes.items():
+            services[service]["image"] = image
+        return json.dumps({"services": services})
+
+    def test_official_compose_file_must_use_official_images_and_all_volumes(self):
+        self.instance.backup_root.mkdir()
+        volumes = {"featherpanel_featherpanel_config": Path("/x")}
+        with patch.object(self.instance, "volume_mounts", return_value=volumes) as mounts:
+            with patch.object(updater, "run", return_value=self.official_config()):
+                self.instance.check_official_compose(b"services: {}")
+                mounts.return_value = {**volumes, "featherpanel_other_data": Path("/y")}
+                with self.assertRaisesRegex(RuntimeError, "featherpanel_other_data"):
+                    self.instance.check_official_compose(b"services: {}")
+                mounts.return_value = volumes
+            with patch.object(updater, "run", return_value=self.official_config(backend="ghcr.io/juli22292/featherpanel-backend:latest")):
+                with self.assertRaisesRegex(RuntimeError, "official backend image"):
+                    self.instance.check_official_compose(b"services: {}")
+        self.assertEqual(list(self.instance.backup_root.iterdir()), [])
+
+    def move(self, info, target="v1.6.0"):
+        """Run the move up to the first change; returns the commands and the recorded entry."""
+        commands = []
+
+        def run(command, **_):
+            commands.append(command)
+            return "ghcr.io/juli22292/featherpanel-backend:v1.6.2.2"
+
+        with patch.object(updater, "run", side_effect=run), \
+                patch.multiple(self.instance, installed_version=lambda: "v1.6.2.2", check_compose_images=lambda *_: None,
+                               check_local_images=lambda *_: None, panel_cli=lambda *_: json.dumps(info), read_volume_env=lambda: None,
+                               check_free_space=lambda: None, image_version=lambda *_: target):
+            with self.assertRaises(RuntimeError) as failure:
+                self.instance.switch_to_official()
+        return commands, self.instance.records()[0], str(failure.exception)
+
+    def test_issuing_panel_and_older_official_release_stop_the_move_before_any_change(self):
+        info = {"version": "v1.6.2.2", "issuer": True, "upstream": "v1.6.0"}
+        commands, entry, message = self.move(info)
+        self.assertIn("issues the activation keys", message)
+        self.assertEqual((entry["result"], entry["action"], len(commands)), ("failed", "official", 1))
+
+        commands, entry, message = self.move({**info, "issuer": False}, target="v1.5.9")
+        self.assertIn("older than v1.6.0", message)
+        self.assertFalse([command for command in commands if command[:2] != ["docker", "pull"] and command[1] != "inspect"])
+
+        commands, _, message = self.move({**info, "issuer": False, "version": "v1.6.2.1"})
+        self.assertIn("does not match", message)
+
+    def test_backup_with_absolute_link_is_restored_and_nothing_is_written_through_it(self):
+        root = Path(self.temp.name)
+        outside = root / "outside"
+        outside.mkdir()
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as archive:
+            link = tarfile.TarInfo("./storage-data")
+            link.type, link.linkname = tarfile.SYMTYPE, str(outside)
+            link.uid, link.gid = os.getuid(), os.getgid()
+            archive.addfile(link)
+        data.seek(0)
+        target = root / "restored"
+        target.mkdir()
+        with tarfile.open(fileobj=data) as archive:
+            archive.extractall(target, filter=updater.Updater.restore_tar_filter)
+        self.assertEqual(os.readlink(target / "storage-data"), str(outside))
+
+        member = tarfile.TarInfo("storage-data/file")
+        with self.assertRaises(tarfile.OutsideDestinationError):
+            updater.Updater.restore_tar_filter(member, str(target))
+        for name in ("../link", "/link"):
+            link = tarfile.TarInfo(name)
+            link.type, link.linkname = tarfile.SYMTYPE, "/etc"
+            with self.assertRaises(tarfile.FilterError):
+                updater.Updater.restore_tar_filter(link, str(target))
+
+
 if __name__ == "__main__":
     unittest.main()

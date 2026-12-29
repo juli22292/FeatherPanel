@@ -26,6 +26,7 @@ import { PageHeader } from '@/components/featherui/PageHeader';
 import { PageLoading } from '@/components/featherui/PageLoading';
 import InstallationId from '@/components/common/InstallationId';
 import LicenseIssuer from '@/components/admin/LicenseIssuer';
+import OfficialSwitch from '@/components/admin/OfficialSwitch';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useTranslation } from '@/contexts/TranslationContext';
 import { getApiErrorMessage } from '@/lib/api-errors';
@@ -163,6 +164,8 @@ export default function LicensePage() {
                     </PageCard>
 
                     <LicenseIssuer />
+
+                    <OfficialSwitch />
                 </>
             )}
         </div>

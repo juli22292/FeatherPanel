@@ -26,6 +26,24 @@ export interface LicenseStatus {
     expires_at: number | null;
     installation_id: string;
     signed_keys_available: boolean;
+    /** The provider suggests moving to the official FeatherPanel; the operator decides. */
+    notice: OfficialNotice | null;
+}
+
+export interface OfficialNotice {
+    id: string;
+    reason: string;
+    at: number;
+}
+
+/** GET /api/admin/license/official: whether this panel can move to the official FeatherPanel. */
+export interface OfficialStatus {
+    notice: OfficialNotice | null;
+    upstream: string;
+    blocked: 'issuer' | 'updater_missing' | 'updater_outdated' | null;
+    busy: boolean;
+    last: { result: 'running' | 'success' | 'failed' | 'broken'; error: string | null; finished_at: string | null } | null;
+    lost: Record<'reverse_proxies' | 'subdomain_requests' | 'address_subdomains' | 'guest_access', number>;
 }
 
 /** A key issued from this panel (the key itself is never stored). */
@@ -43,5 +61,6 @@ export interface LicenseIssuerStatus {
     enabled: boolean;
     public_key_configured: boolean;
     github_configured: boolean;
+    control_configured: boolean;
     issued: IssuedLicenseKey[];
 }

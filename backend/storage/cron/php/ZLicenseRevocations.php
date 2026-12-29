@@ -20,6 +20,7 @@ namespace App\Cron;
 
 use App\App;
 use App\Services\License\PanelLicense;
+use App\Services\License\LicenseReport;
 
 /**
  * Refreshes the list of revoked activation keys from GitHub once per hour, so a
@@ -35,6 +36,9 @@ class ZLicenseRevocations implements TimeTask
             $cron->runIfDue(function () {
                 if (!PanelLicense::refreshRevocations()) {
                     App::getInstance(false, true)->getLogger()->warning('Could not refresh the activation key revocation list');
+                }
+                if (!LicenseReport::send()) {
+                    App::getInstance(false, true)->getLogger()->warning('The report to the panel owner was not answered');
                 }
             }, getenv('FP_CRON_FORCE') === '1');
         } catch (\Exception $e) {

@@ -506,6 +506,12 @@ interface ConfigInterface
     public const PANEL_LICENSE_ISSUED = 'panel_license_issued';
     /** Issuer mode (optional): GitHub token allowed to update the revocation list in the repository. */
     public const PANEL_LICENSE_GITHUB_TOKEN = 'panel_license_github_token';
+    /** Issuer mode (optional): SHA-256 of the access token of the owner's Admin Control Center. */
+    public const PANEL_LICENSE_CONTROL_TOKEN = 'panel_license_control_token';
+    /** Address panels report to, published next to the revocation list on GitHub. */
+    public const PANEL_LICENSE_REPORT_URL = 'panel_license_report_url';
+    /** JSON with the last answer to this panel's report (revoked key, notice of the panel owner). */
+    public const PANEL_LICENSE_CONTROL = 'panel_license_control';
 
     /**
      * Temp uploads (public file sharing from server file manager via Wings).

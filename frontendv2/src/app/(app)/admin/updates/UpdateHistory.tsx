@@ -26,10 +26,10 @@ import { getApiErrorMessage } from '@/lib/api-errors';
 
 interface UpdateEntry {
     id: string;
-    action: 'update' | 'restore';
+    action: 'update' | 'restore' | 'official' | 'return';
     from: string;
     to: string;
-    result: 'running' | 'success' | 'failed';
+    result: 'running' | 'success' | 'failed' | 'broken';
     started_at: string;
     finished_at: string | null;
     migrations: string[] | null;
@@ -81,11 +81,14 @@ export function UpdateHistory() {
     const actionLabels = {
         update: t('serverpanel_update_history.update'),
         restore: t('serverpanel_update_history.restore'),
+        official: t('serverpanel_update_history.official'),
+        return: t('serverpanel_update_history.return'),
     };
     const resultLabels = {
         running: t('serverpanel_update_history.running'),
         success: t('serverpanel_update_history.success'),
         failed: t('serverpanel_update_history.failed'),
+        broken: t('serverpanel_update_history.broken'),
     };
     const submitRestore = async () => {
         if (!restore || confirmation !== restore.version) return;

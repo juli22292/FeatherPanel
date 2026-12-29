@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.6.2.2 (ServerPanel)
+
+- Emergency switch: System > Activation can move the panel to the official FeatherPanel. The host updater makes a full backup, resets every change of this version (database, Docker images, Compose file and the host updater itself) and starts the official release with its own updater. Accounts, servers, nodes and settings stay. If anything fails, the previous state comes back on its own, and the move can be undone later on the server.
+- Activated panels report to the panel that issued their key once per hour: installation ID, activation key, version and IP address. A renewed or revoked key arrives this way, and the provider can suggest the emergency switch. Only the operator can start it. IP addresses are deleted after 30 days, and a panel keeps working when nobody answers.
+- For providers: access for the Admin Control Center under System > Activation. It manages keys and nothing else, only its hash is stored and it can be replaced or removed at any time.
+- When the activation is missing or locked, administrators can still open the activation page.
+- Restoring a backup from the update history no longer fails on links inside the panel's data.
+- The host updater has to be renewed once on each server for the emergency switch and the fixed restore, see docs/updates.md.
+
 ## v1.6.2.1 (ServerPanel)
 
 - A server with a subdomain shows its address without the port in the server information, on the dashboard and in the server manager, as long as an SRV record leads to the port. Without one the port stays, because players need it.

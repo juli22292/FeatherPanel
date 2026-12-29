@@ -25,9 +25,10 @@ use App\Helpers\ApiResponse;
 use OpenApi\Attributes as OA;
 use App\Config\ConfigInterface;
 use App\Helpers\ServerBandwidth;
-use App\Telemetry\UmamiTelemetry;
 use App\Mail\MailTemplateCatalog;
+use App\Telemetry\UmamiTelemetry;
 use App\CloudFlare\CloudFlareRealIP;
+use App\Services\Updates\ForkUpdater;
 use App\Telemetry\UmamiTelemetryState;
 use App\Plugins\Events\Events\SettingsEvent;
 use Symfony\Component\HttpFoundation\Request;
@@ -5858,8 +5859,7 @@ class SettingsController
             return ApiResponse::error('Commit SHA must be 7-40 hex characters.', 'DOCKER_UPDATE_INVALID_SHA', 400);
         }
 
-        $updaterUrl = trim((string) App::env('DOCKER_UPDATER_URL', ''));
-        if ($updateRepository !== '' && !$this->isVerifiedForkUpdater($updaterUrl, $updateRepository)) {
+        if ($updateRepository !== '' && ForkUpdater::health() === null) {
             return ApiResponse::error(
                 'The local updater for this FeatherPanel fork is unavailable or not configured.',
                 'FORK_UPDATER_UNAVAILABLE',
@@ -5967,6 +5967,54 @@ class SettingsController
         return $this->proxyDockerUpdaterGet('/branches', 'Branches');
     }
 
+    public function dockerUpdateHistory(Request $request): Response
+    {
+        [$status, $response] = ForkUpdater::call('/history');
+
+        return ApiResponse::success([
+            'available' => $status === 200 && isset($response['data']['entries']),
+            'entries' => $response['data']['entries'] ?? [],
+            'busy' => $response['data']['busy'] ?? false,
+            'restore' => $response['data']['restore'] ?? null,
+        ]);
+    }
+
+    public function restoreDockerUpdate(Request $request): Response
+    {
+        if (($demoDeny = DemoGuard::denyIfDemo()) !== null) {
+            return $demoDeny;
+        }
+        $reauth = \App\Helpers\StepUpAuth::require($request, \App\Helpers\StepUpAuth::ACTION_PANEL_RESTORE);
+        if ($reauth !== null) {
+            return $reauth;
+        }
+        $payload = json_decode($request->getContent(), true);
+        $id = $payload['id'] ?? null;
+        $version = $payload['version'] ?? null;
+        if (!is_string($id) || !preg_match('/^[a-f0-9]{32}$/D', $id) || !is_string($version)
+            || !preg_match('/^v\\d+\\.\\d+\\.\\d+(?:\\.\\d+)?$/D', $version)) {
+            return ApiResponse::error('Enter the backup version to confirm the restore.', 'INVALID_BACKUP_CONFIRMATION', 400);
+        }
+
+        [$status, $response] = ForkUpdater::call('/restore', ['id' => $id, 'version' => $version]);
+        if ($status !== 202 || ($response['success'] ?? false) !== true) {
+            return ApiResponse::error(
+                $status === 409 ? 'The backup is unavailable or the updater is busy.' : 'The local updater could not start the restore.',
+                'PANEL_RESTORE_UNAVAILABLE',
+                $status === 409 ? 409 : 503,
+            );
+        }
+
+        Activity::createActivity([
+            'user_uuid' => $request->attributes->get('user')['uuid'] ?? null,
+            'name' => 'trigger_docker_panel_restore',
+            'context' => 'Requested restore of panel ' . $version . ' from backup ' . $id,
+            'ip_address' => CloudFlareRealIP::getRealIP(),
+        ]);
+
+        return ApiResponse::success(null, 'Restore started.', 202);
+    }
+
     private function proxyDockerUpdaterGet(string $path, string $label): Response
     {
         if (!$this->isDockerDeployment()) {
@@ -6070,110 +6118,6 @@ class SettingsController
                 'updater_response' => $decoded,
             ],
         );
-    }
-
-    public function dockerUpdateHistory(Request $request): Response
-    {
-        [$status, $response] = $this->callForkUpdater('/history');
-
-        return ApiResponse::success([
-            'available' => $status === 200 && isset($response['data']['entries']),
-            'entries' => $response['data']['entries'] ?? [],
-            'busy' => $response['data']['busy'] ?? false,
-            'restore' => $response['data']['restore'] ?? null,
-        ]);
-    }
-
-    public function restoreDockerUpdate(Request $request): Response
-    {
-        if (($demoDeny = DemoGuard::denyIfDemo()) !== null) {
-            return $demoDeny;
-        }
-        $reauth = \App\Helpers\StepUpAuth::require($request, \App\Helpers\StepUpAuth::ACTION_PANEL_RESTORE);
-        if ($reauth !== null) {
-            return $reauth;
-        }
-        $payload = json_decode($request->getContent(), true);
-        $id = $payload['id'] ?? null;
-        $version = $payload['version'] ?? null;
-        if (!is_string($id) || !preg_match('/^[a-f0-9]{32}$/D', $id) || !is_string($version)
-            || !preg_match('/^v\\d+\\.\\d+\\.\\d+(?:\\.\\d+)?$/D', $version)) {
-            return ApiResponse::error('Enter the backup version to confirm the restore.', 'INVALID_BACKUP_CONFIRMATION', 400);
-        }
-
-        [$status, $response] = $this->callForkUpdater('/restore', ['id' => $id, 'version' => $version]);
-        if ($status !== 202 || ($response['success'] ?? false) !== true) {
-            return ApiResponse::error(
-                $status === 409 ? 'The backup is unavailable or the updater is busy.' : 'The local updater could not start the restore.',
-                'PANEL_RESTORE_UNAVAILABLE',
-                $status === 409 ? 409 : 503,
-            );
-        }
-
-        Activity::createActivity([
-            'user_uuid' => $request->attributes->get('user')['uuid'] ?? null,
-            'name' => 'trigger_docker_panel_restore',
-            'context' => 'Requested restore of panel ' . $version . ' from backup ' . $id,
-            'ip_address' => CloudFlareRealIP::getRealIP(),
-        ]);
-
-        return ApiResponse::success(null, 'Restore started.', 202);
-    }
-
-    private function callForkUpdater(string $path, ?array $payload = null): array
-    {
-        $repository = trim((string) getenv('UPDATE_REPOSITORY'));
-        $url = trim((string) App::env('DOCKER_UPDATER_URL', ''));
-        $token = trim((string) App::env('DOCKER_UPDATER_TOKEN', ''));
-        if ($repository !== 'juli22292/FeatherPanel' || $token === ''
-            || !$this->isDockerDeployment() || !$this->isVerifiedForkUpdater($url, $repository)) {
-            return [503, []];
-        }
-        $base = substr($url, 0, -strlen('/update'));
-        $options = [
-            'method' => $payload === null ? 'GET' : 'POST',
-            'header' => [
-                'Content-Type: application/json',
-                'X-Featherpanel-Update-Token: ' . $token,
-            ],
-            'timeout' => 5,
-            'ignore_errors' => true,
-            'follow_location' => 0,
-        ];
-        if ($payload !== null) {
-            $options['content'] = json_encode($payload, JSON_THROW_ON_ERROR);
-        }
-        $body = @file_get_contents($base . $path, false, stream_context_create(['http' => $options]), 0, 1048576);
-        $response = is_string($body) ? json_decode($body, true) : null;
-
-        return [$this->extractStatusCodeFromHttpHeaders($http_response_header ?? []), is_array($response) ? $response : []];
-    }
-
-    private function isVerifiedForkUpdater(string $url, string $repository): bool
-    {
-        $parts = parse_url($url);
-        if (!is_array($parts)
-            || ($parts['scheme'] ?? '') !== 'http'
-            || ($parts['host'] ?? '') !== 'host.docker.internal'
-            || ($parts['path'] ?? '') !== '/update'
-            || !isset($parts['port'])
-            || isset($parts['user'])
-            || isset($parts['pass'])
-            || isset($parts['query'])
-            || isset($parts['fragment'])) {
-            return false;
-        }
-
-        $healthUrl = 'http://host.docker.internal:' . $parts['port'] . '/health';
-        $response = @file_get_contents($healthUrl, false, stream_context_create([
-            'http' => ['timeout' => 3, 'ignore_errors' => false, 'follow_location' => 0],
-        ]));
-        $health = is_string($response) ? json_decode($response, true) : null;
-
-        return is_array($health)
-            && ($health['service'] ?? null) === 'featherpanel-fork-updater'
-            && ($health['protocol'] ?? null) === 1
-            && ($health['repository'] ?? null) === $repository;
     }
 
     /**

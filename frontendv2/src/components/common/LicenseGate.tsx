@@ -16,6 +16,8 @@ See the LICENSE file or <https://www.gnu.org/licenses/>.
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import axios from 'axios';
 import { KeyRound, Loader2, ShieldAlert } from 'lucide-react';
 import { useSettings } from '@/contexts/SettingsContext';
@@ -39,6 +41,7 @@ export default function LicenseGate() {
     const { core } = useSettings();
     const { user, hasPermission, isLoading } = useSession();
     const { t } = useTranslation();
+    const pathname = usePathname();
 
     const [key, setKey] = React.useState('');
     const [submitting, setSubmitting] = React.useState(false);
@@ -49,7 +52,8 @@ export default function LicenseGate() {
     // gate never blocks a panel that has no activation concept at all.
     const licensed = core?.license_valid !== false;
     const isAdmin = !!user && hasPermission(Permissions.ADMIN_ROOT);
-    const showGate = !licensed && !isLoading && !!user;
+    // The activation page stays open: a key can be entered there, and the panel can move to the official release.
+    const showGate = !licensed && !isLoading && !!user && !(isAdmin && pathname === '/admin/license');
 
     // The administrator needs the installation ID to request a key for this panel.
     React.useEffect(() => {
@@ -142,6 +146,9 @@ export default function LicenseGate() {
                             ) : (
                                 t('license.activate')
                             )}
+                        </Button>
+                        <Button asChild variant='ghost' className='mt-2 w-full'>
+                            <Link href='/admin/license'>{t('license.openPage')}</Link>
                         </Button>
                     </>
                 ) : (

@@ -89,4 +89,36 @@ return function (RouteCollection $routes): void {
         Permissions::ADMIN_ROOT,
         ['POST'],
     );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-issuer-control-create',
+        '/api/admin/license/issuer/control',
+        fn (Request $request) => (new LicenseController())->createControlToken($request),
+        Permissions::ADMIN_ROOT,
+        ['POST'],
+    );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-issuer-control-remove',
+        '/api/admin/license/issuer/control',
+        fn (Request $request) => (new LicenseController())->removeControlToken($request),
+        Permissions::ADMIN_ROOT,
+        ['DELETE'],
+    );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-official-status',
+        '/api/admin/license/official',
+        fn (Request $request) => (new LicenseController())->officialStatus(),
+        Permissions::ADMIN_ROOT,
+        ['GET'],
+    );
+    $app->registerAdminRoute(
+        $routes,
+        'admin-license-official-start',
+        '/api/admin/license/official',
+        fn (Request $request) => (new LicenseController())->startOfficial($request),
+        Permissions::ADMIN_ROOT,
+        ['POST'],
+    );
 };

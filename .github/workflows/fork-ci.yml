@@ -106,3 +106,25 @@ jobs:
       - run: python3 -m unittest discover -s deploy/fork-updater -p 'test_*.py' -v
       - run: python3 -m unittest discover -s deploy/signing -p 'test_*.py' -v
       - run: python3 -m unittest discover -s deploy/reverse-proxy-edge -p 'test_*.py' -v
+
+  # Installs this release, moves it to the official FeatherPanel and back, on a real machine with systemd.
+  official-switch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Build the images of this commit
+        run: |
+          tag="$(sed -n "s/^define('APP_VERSION', '\(v[0-9.]*\)');.*/\1/p" backend/boot/constants.php)"
+          echo "TAG=${tag:?}" >> "$GITHUB_ENV"
+          for pair in backend:backend frontendv2:frontendv2 mcp:mcp async-runner:runner; do
+            docker build --quiet --tag "ghcr.io/juli22292/featherpanel-${pair%%:*}:$tag" "./${pair##*:}"
+          done
+      - run: sudo python3 deploy/fork-updater/official_switch_check.py "$TAG"
+      - name: Show the state after a failure
+        if: failure()
+        run: |
+          sudo journalctl --no-pager -n 200 -u featherpanel-fork-updater.service -u featherpanel-docker-updater.service || true
+          docker ps -a
+          for name in $(docker ps -a --format '{{.Names}}'); do echo "== $name"; docker logs --tail 60 "$name" 2>&1; done

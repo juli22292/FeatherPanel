@@ -1,5 +1,8 @@
 <?php
 
+
+declare(strict_types=1);
+
 /*
  * This file is part of FeatherPanel.
  *
@@ -15,12 +18,11 @@
  * See the LICENSE file or <https://www.gnu.org/licenses/>.
  */
 
-
-declare(strict_types=1);
-
 namespace App\Services\License;
 
 use App\App;
+use App\Chat\Database;
+use App\Config\ConfigFactory;
 use App\Config\ConfigInterface;
 
 /**
@@ -57,6 +59,7 @@ final class LicenseIssuer
             'enabled' => self::isEnabled(),
             'public_key_configured' => PanelLicense::publicKeyHex() !== null,
             'github_configured' => self::githubToken() !== null,
+            'control_configured' => self::controlTokenHash() !== '',
             'issued' => self::isEnabled() ? array_reverse(self::issued()) : [],
         ];
     }
@@ -101,6 +104,17 @@ final class LicenseIssuer
      */
     public static function issue(string $installation, ?string $label, ?int $days): ?array
     {
+        return self::issueUntil($installation, $label, $days !== null && $days > 0 ? time() + min($days, self::MAX_DAYS) * 86400 : null);
+    }
+
+    /**
+     * Issue a key that ends at a fixed time (null: never). The newest key of an installation
+     * replaces the older ones: the panel receives it with its next report.
+     *
+     * @return array{key: string, entry: array<string, mixed>}|null
+     */
+    public static function issueUntil(string $installation, ?string $label, ?int $expiresAt): ?array
+    {
         $seed = self::seed();
         $installation = strtoupper(trim($installation));
         if ($seed === null || !PanelLicense::isInstallationId($installation)) {
@@ -112,14 +126,10 @@ final class LicenseIssuer
         if ($label !== '') {
             $payload['lbl'] = mb_substr($label, 0, self::MAX_LABEL);
         }
-        if ($days !== null && $days > 0) {
-            $payload['exp'] = $now + min($days, self::MAX_DAYS) * 86400;
+        if ($expiresAt !== null) {
+            $payload['exp'] = min($expiresAt, $now + self::MAX_DAYS * 86400);
         }
-
-        $encoded = self::base64Url((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-        $secret = sodium_crypto_sign_secretkey(sodium_crypto_sign_seed_keypair($seed));
-        $key = 'FP1.' . $encoded . '.' . self::base64Url(sodium_crypto_sign_detached('FP1.' . $encoded, $secret));
-        sodium_memzero($secret);
+        $key = self::signWith($seed, 'FP1', $payload);
 
         $entry = [
             'kid' => $payload['kid'],
@@ -129,9 +139,9 @@ final class LicenseIssuer
             'expires_at' => $payload['exp'] ?? null,
             'revoked_at' => null,
         ];
-        $issued = self::issued();
-        $issued[] = $entry;
-        self::saveIssued($issued);
+        self::changeIssued(static fn (array $issued): array => [...$issued, $entry]);
+        Database::getPdoConnection()->prepare('INSERT INTO featherpanel_license_keys (kid, token) VALUES (?, ?)')
+            ->execute([$entry['kid'], App::getInstance(true)->encryptValue($key)]);
 
         return ['key' => $key, 'entry' => $entry];
     }
@@ -144,19 +154,9 @@ final class LicenseIssuer
     public static function revoke(string $kid): array
     {
         $kid = strtolower(trim($kid));
-        $issued = self::issued();
-        $found = false;
-        foreach ($issued as &$entry) {
-            if ($entry['kid'] === $kid) {
-                $found = true;
-                $entry['revoked_at'] ??= time();
-            }
-        }
-        unset($entry);
-        if (!$found) {
+        if (!self::update($kid, static fn (array $entry): array => array_merge($entry, ['revoked_at' => $entry['revoked_at'] ?? time()]))) {
             return ['found' => false, 'published' => false, 'error' => null];
         }
-        self::saveIssued($issued);
 
         // This panel honours the revocation immediately, independent of GitHub.
         $config = self::config();
@@ -174,6 +174,69 @@ final class LicenseIssuer
         $error = self::publishRevocation($token, $kid);
 
         return ['found' => true, 'published' => $error === null, 'error' => $error];
+    }
+
+    /** Name and note are only shown to the operator; the name inside an issued key does not change. */
+    public static function describe(string $kid, string $label, string $note): bool
+    {
+        if (!self::update($kid, static fn (array $entry): array => array_merge($entry, ['label' => mb_substr($label, 0, self::MAX_LABEL)]))) {
+            return false;
+        }
+        Database::getPdoConnection()->prepare('INSERT INTO featherpanel_license_keys (kid, note) VALUES (?, ?) ON DUPLICATE KEY UPDATE note = VALUES(note)')
+            ->execute([$kid, mb_substr($note, 0, 500)]);
+
+        return true;
+    }
+
+    /**
+     * Keys and notes by key ID.
+     *
+     * @return array<string, array{key: ?string, note: string}>
+     */
+    public static function keys(): array
+    {
+        $keys = [];
+        foreach (Database::getPdoConnection()->query('SELECT kid, token, note FROM featherpanel_license_keys')->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $keys[$row['kid']] = [
+                'key' => $row['token'] === null ? null : App::getInstance(true)->decryptValue($row['token']),
+                'note' => $row['note'],
+            ];
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Sign a document with the license key, or null when issuing is not enabled.
+     *
+     * @param array<string, mixed> $payload
+     */
+    public static function sign(string $prefix, array $payload): ?string
+    {
+        $seed = self::seed();
+
+        return $seed === null ? null : self::signWith($seed, $prefix, $payload);
+    }
+
+    /** Create the access token of the Admin Control Center; only its hash is stored, an older token stops working. */
+    public static function createControlToken(): string
+    {
+        $token = 'fpc_' . bin2hex(random_bytes(32));
+        self::config()->setSetting(ConfigInterface::PANEL_LICENSE_CONTROL_TOKEN, hash('sha256', $token));
+
+        return $token;
+    }
+
+    public static function removeControlToken(): void
+    {
+        self::config()->setSetting(ConfigInterface::PANEL_LICENSE_CONTROL_TOKEN, null);
+    }
+
+    public static function isControlToken(string $token): bool
+    {
+        $hash = self::controlTokenHash();
+
+        return $hash !== '' && hash_equals($hash, hash('sha256', $token));
     }
 
     /**
@@ -265,10 +328,57 @@ final class LicenseIssuer
         return [$code, is_string($response) ? json_decode($response, true) : null];
     }
 
-    /** @param list<array<string, mixed>> $issued */
-    private static function saveIssued(array $issued): void
+    /** @param callable(array<string, mixed>): array<string, mixed> $change */
+    private static function update(string $kid, callable $change): bool
     {
-        self::config()->setSetting(ConfigInterface::PANEL_LICENSE_ISSUED, (string) json_encode(array_values($issued)));
+        $found = false;
+        self::changeIssued(static function (array $issued) use ($kid, $change, &$found): array {
+            foreach ($issued as $index => $entry) {
+                if ($entry['kid'] === $kid) {
+                    $found = true;
+                    $issued[$index] = $change($entry);
+                }
+            }
+
+            return $issued;
+        });
+
+        return $found;
+    }
+
+    /**
+     * Panel and Control Center may change the list at the same time, so it is read and written under a lock.
+     *
+     * @param callable(list<array<string, mixed>>): array<int, array<string, mixed>> $change
+     */
+    private static function changeIssued(callable $change): void
+    {
+        $pdo = Database::getPdoConnection();
+        if ((int) $pdo->query("SELECT GET_LOCK('featherpanel_license_issued', 10)")->fetchColumn() !== 1) {
+            throw new \RuntimeException('The list of issued keys is busy');
+        }
+        try {
+            ConfigFactory::resetRequestCache();
+            self::config()->setSetting(ConfigInterface::PANEL_LICENSE_ISSUED, (string) json_encode(array_values($change(self::issued()))));
+        } finally {
+            $pdo->query("SELECT RELEASE_LOCK('featherpanel_license_issued')")->fetchColumn();
+        }
+    }
+
+    /** @param array<string, mixed> $payload */
+    private static function signWith(string $seed, string $prefix, array $payload): string
+    {
+        $signed = $prefix . '.' . self::base64Url((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $secret = sodium_crypto_sign_secretkey(sodium_crypto_sign_seed_keypair($seed));
+        $token = $signed . '.' . self::base64Url(sodium_crypto_sign_detached($signed, $secret));
+        sodium_memzero($secret);
+
+        return $token;
+    }
+
+    private static function controlTokenHash(): string
+    {
+        return trim((string) self::config()->getSetting(ConfigInterface::PANEL_LICENSE_CONTROL_TOKEN, ''));
     }
 
     private static function seed(): ?string
@@ -299,7 +409,7 @@ final class LicenseIssuer
         return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
     }
 
-    private static function config(): \App\Config\ConfigFactory
+    private static function config(): ConfigFactory
     {
         return App::getInstance(true)->getConfig();
     }

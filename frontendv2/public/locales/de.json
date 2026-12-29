@@ -79,7 +79,45 @@
             "githubConfigured": "Ein Token ist hinterlegt.",
             "githubSave": "Token speichern",
             "githubRemove": "Token entfernen",
-            "githubSaved": "GitHub-Token gespeichert."
+            "githubSaved": "GitHub-Token gespeichert.",
+            "controlTitle": "Admin Control Center",
+            "controlDescription": "Mit diesem Zugang verwaltet dein Admin Control Center die Aktivierungsschlüssel dieses Panels. Er gilt nur dafür.",
+            "controlConfigured": "Ein Zugang ist eingerichtet.",
+            "controlHint": "Trage diesen Zugang im Admin Control Center unter Einstellungen ein. Er wird nur jetzt angezeigt.",
+            "controlCopy": "Zugang kopieren",
+            "controlCreate": "Zugang erstellen",
+            "controlReplace": "Zugang neu erstellen",
+            "controlRemove": "Zugang entfernen",
+            "controlRemoved": "Zugang entfernt.",
+            "controlReauth": "Für einen Zugang des Admin Control Centers musst du dein Konto erneut bestätigen."
+        },
+        "openPage": "Aktivierungsseite öffnen",
+        "official": {
+            "title": "Auf das offizielle FeatherPanel umstellen",
+            "description": "Ersetzt diese angepasste Version durch das öffentliche FeatherPanel. Nur du kannst die Umstellung starten.",
+            "bannerTitle": "Dein Anbieter empfiehlt die Umstellung auf das offizielle FeatherPanel",
+            "bannerAction": "Ansehen",
+            "noticeFrom": "Hinweis deines Anbieters vom {date}",
+            "blockedIssuer": "Dieses Panel stellt Aktivierungsschlüssel für andere Panels aus und kann deshalb nicht umgestellt werden. Deaktiviere zuerst das Ausstellen.",
+            "blockedMissing": "Der Host-Updater ist auf diesem Server nicht eingerichtet oder antwortet nicht. Er führt die Umstellung aus.",
+            "blockedOutdated": "Der Host-Updater auf diesem Server ist älter als Version 1.6.2.2 und muss vorher einmal erneuert werden.",
+            "guide": "Anleitung öffnen",
+            "prepare": "Umstellung vorbereiten",
+            "keepsTitle": "Das bleibt erhalten",
+            "keeps": "Benutzer, Server, Nodes, Dateien, Datenbanken und Einstellungen, die es auch im offiziellen FeatherPanel gibt.",
+            "resetTitle": "Das wird zurückgesetzt",
+            "reset": "Alle eigenen Funktionen dieser Version samt ihren Daten, die Aktivierung, die Docker-Images und der Host-Updater. Danach kommen Updates wieder direkt von FeatherPanel.",
+            "lostReverseProxies": "Reverse Proxys, die danach nicht mehr im Panel verwaltet werden: {count}",
+            "lostSubdomainRequests": "Offene Subdomain-Anfragen, die gelöscht werden: {count}",
+            "lostAddressSubdomains": "Subdomains mit eigener IP-Adresse, die bestehen bleiben: {count}",
+            "lostGuestAccess": "Gespeicherte Gastzugänge von VMs, die gelöscht werden: {count}",
+            "process": "Zuerst wird eine vollständige Sicherung angelegt. Das Panel ist dann einige Minuten nicht erreichbar und startet mit FeatherPanel {version}. Schlägt etwas fehl, stellt der Host-Updater den jetzigen Stand wieder her.",
+            "confirm": "Gib zur Bestätigung {word} ein",
+            "start": "Jetzt umstellen",
+            "running": "Die Umstellung läuft. Das Panel ist einige Minuten nicht erreichbar, lass diese Seite offen.",
+            "failed": "Die letzte Umstellung ist fehlgeschlagen. Diese Version läuft weiter, es wurde nichts verändert.",
+            "startFailed": "Die Umstellung konnte nicht gestartet werden.",
+            "reauth": "Für die Umstellung auf das offizielle FeatherPanel musst du dein Konto erneut bestätigen."
         }
     },
     "chatbot": {
@@ -217,7 +255,19 @@
             "VOTE_NO_ANSWER": "Votifier hat nicht geantwortet",
             "VOTE_FAILED": "Der Vote konnte nicht gesendet werden",
             "SERVER_PROPERTIES_MISSING": "Starte den Server einmal, damit er die server.properties anlegt",
-            "SERVER_PROPERTIES_FAILED": "Die server.properties konnte nicht gespeichert werden"
+            "SERVER_PROPERTIES_FAILED": "Die server.properties konnte nicht gespeichert werden",
+            "OFFICIAL_CONFIRMATION_REQUIRED": "Gib FeatherPanel zur Bestätigung ein.",
+            "OFFICIAL_ISSUER_PANEL": "Dieses Panel stellt Aktivierungsschlüssel für andere Panels aus und kann deshalb nicht umgestellt werden. Deaktiviere zuerst das Ausstellen.",
+            "OFFICIAL_UPDATER_BUSY": "Der Host-Updater arbeitet gerade. Versuche es in ein paar Minuten erneut.",
+            "OFFICIAL_UPDATER_OUTDATED": "Der Host-Updater auf diesem Server ist älter als Version 1.6.2.2 und muss vorher einmal erneuert werden.",
+            "OFFICIAL_UPDATER_UNAVAILABLE": "Der Host-Updater ist auf diesem Server nicht eingerichtet oder antwortet nicht. Er führt die Umstellung aus.",
+            "LICENSE_CONTROL_TOKEN_INVALID": "Der Zugang ist nicht gültig.",
+            "LICENSE_EXPIRY_INVALID": "Das Enddatum muss in der Zukunft liegen.",
+            "LICENSE_LABEL_REQUIRED": "Gib einen Namen ein.",
+            "LICENSE_NOTICE_NOT_FOUND": "Für dieses Panel gibt es keinen Hinweis.",
+            "LICENSE_NOTICE_REASON_REQUIRED": "Gib einen Grund ein.",
+            "LICENSE_PANEL_NOT_FOUND": "Dieses Panel meldet sich hier nicht.",
+            "LICENSE_REPORT_INVALID": "Die Meldung ist nicht gültig."
         }
     },
     "serverpanel_update_history": {
@@ -235,11 +285,14 @@
         "running": "Läuft",
         "success": "Abgeschlossen",
         "failed": "Fehlgeschlagen",
+        "broken": "Fehlgeschlagen, bitte auf dem Server prüfen",
         "migrations": "Ausgeführte Datenbankmigrationen",
         "no_migrations": "Keine neuen Datenbankmigrationen",
         "unknown_migrations": "Migrationsstatus nicht verfügbar",
         "started": "Wiederherstellung gestartet. Das Panel startet neu.",
-        "reauth": "Eine Sicherung aus dem Update-Verlauf wiederherstellen"
+        "reauth": "Eine Sicherung aus dem Update-Verlauf wiederherstellen",
+        "official": "Auf offizielles FeatherPanel umgestellt",
+        "return": "Zurück zu dieser Version"
     },
     "changelogs": {
         "title": "Changelogs",

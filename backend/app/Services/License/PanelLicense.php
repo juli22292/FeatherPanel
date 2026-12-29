@@ -1,5 +1,8 @@
 <?php
 
+
+declare(strict_types=1);
+
 /*
  * This file is part of FeatherPanel.
  *
@@ -14,8 +17,6 @@
  *
  * See the LICENSE file or <https://www.gnu.org/licenses/>.
  */
-
-declare(strict_types=1);
 
 namespace App\Services\License;
 
@@ -42,6 +43,10 @@ final class PanelLicense
     /** Ed25519 public key (hex) that signs per-installation activation keys. */
     public const PUBLIC_KEY = 'e048965ce50ee289a1dbed4b10eae34754eacb7e3b49f107518595d4737ab41e';
 
+    public const LEGACY_KEY_ID = 'legacy';
+
+    public const REVOCATION_URL = 'https://raw.githubusercontent.com/juli22292/FeatherPanel/main/backend/app/Services/License/revoked.json';
+
     /** SHA-256 of the shared 1.5.7.7 activation key. */
     private const LEGACY_KEY_HASH = '4cb682270822dee1ab9fbdea516c03c7b5700734f71afdad630c1016a8cb8df5';
 
@@ -50,10 +55,6 @@ final class PanelLicense
     private const TOKEN_PREFIX = 'FP1';
 
     private const MAX_TOKEN_LENGTH = 2048;
-
-    public const LEGACY_KEY_ID = 'legacy';
-
-    public const REVOCATION_URL = 'https://raw.githubusercontent.com/juli22292/FeatherPanel/main/backend/app/Services/License/revoked.json';
 
     private const INSTALLATION_PATTERN = '/^FP-[0-9A-F]{4}(?:-[0-9A-F]{4}){3}$/';
 
@@ -206,11 +207,11 @@ final class PanelLicense
         $shipped = self::parseRevocationList((string) @file_get_contents(__DIR__ . '/revoked.json'));
         $fetched = self::parseRevocationList((string) App::getInstance(true)->getConfig()->getSetting(ConfigInterface::PANEL_LICENSE_REVOKED, ''));
 
-        return array_values(array_unique(array_merge($shipped ?? [], $fetched ?? [])));
+        return array_values(array_unique(array_merge($shipped ?? [], $fetched ?? [], LicenseReport::revokedKeyIds())));
     }
 
     /**
-     * Fetch the current revocation list from GitHub. A failed fetch keeps the last list.
+     * Fetch the current revocation list and the report address from GitHub. A failed fetch keeps the last ones.
      */
     public static function refreshRevocations(): bool
     {
@@ -236,7 +237,9 @@ final class PanelLicense
         if ($ids === null) {
             return false;
         }
-        App::getInstance(true)->getConfig()->setSetting(ConfigInterface::PANEL_LICENSE_REVOKED, json_encode($ids));
+        $config = App::getInstance(true)->getConfig();
+        $config->setSetting(ConfigInterface::PANEL_LICENSE_REVOKED, json_encode($ids));
+        $config->setSetting(ConfigInterface::PANEL_LICENSE_REPORT_URL, self::parseReportUrl($body));
         self::$cache = null;
 
         return true;
@@ -271,6 +274,15 @@ final class PanelLicense
         return array_values(array_unique($ids));
     }
 
+    /** The https address in {"report_url": "https://..."} without a trailing slash, or null. */
+    public static function parseReportUrl(string $json): ?string
+    {
+        $data = json_decode($json, true);
+        $url = is_array($data) && is_string($data['report_url'] ?? null) ? $data['report_url'] : '';
+
+        return preg_match('#^https://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$#Di', $url) === 1 ? $url : null;
+    }
+
     /** Forget the cached validity (tests and after configuration changes). */
     public static function resetCache(): void
     {
@@ -282,11 +294,6 @@ final class PanelLicense
     {
         self::$testPublicKey = $hex;
         self::$cache = null;
-    }
-
-    private static function isRevoked(string $keyId): bool
-    {
-        return in_array(strtolower($keyId), self::revokedKeyIds(), true);
     }
 
     /** The public key activation keys are checked against, or null when none is configured. */
@@ -301,6 +308,34 @@ final class PanelLicense
     public static function isInstallationId(string $value): bool
     {
         return preg_match(self::INSTALLATION_PATTERN, $value) === 1;
+    }
+
+    /**
+     * Payload of a "PREFIX.payload.signature" token signed with the license key, or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function verifySigned(string $token, string $prefix): ?array
+    {
+        $public = self::publicKey();
+        $parts = explode('.', $token);
+        if ($public === null || count($parts) !== 3 || $parts[0] !== $prefix) {
+            return null;
+        }
+        $signature = self::base64UrlDecode($parts[2]);
+        $json = self::base64UrlDecode($parts[1]);
+        if ($signature === null || $json === null || strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES
+            || !sodium_crypto_sign_verify_detached($signature, $parts[0] . '.' . $parts[1], $public)) {
+            return null;
+        }
+        $payload = json_decode($json, true);
+
+        return is_array($payload) ? $payload : null;
+    }
+
+    private static function isRevoked(string $keyId): bool
+    {
+        return in_array(strtolower($keyId), self::revokedKeyIds(), true);
     }
 
     private static function publicKey(): ?string
@@ -318,25 +353,8 @@ final class PanelLicense
      */
     private static function verifySignedKey(string $key): ?array
     {
-        $public = self::publicKey();
-        if ($public === null || strlen($key) > self::MAX_TOKEN_LENGTH) {
-            return null;
-        }
-        $parts = explode('.', $key);
-        if (count($parts) !== 3 || $parts[0] !== self::TOKEN_PREFIX) {
-            return null;
-        }
-        $signature = self::base64UrlDecode($parts[2]);
-        $json = self::base64UrlDecode($parts[1]);
-        if ($signature === null || $json === null || strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES) {
-            return null;
-        }
-        if (!sodium_crypto_sign_verify_detached($signature, $parts[0] . '.' . $parts[1], $public)) {
-            return null;
-        }
-
-        $payload = json_decode($json, true);
-        if (!is_array($payload) || ($payload['v'] ?? null) !== 1
+        $payload = strlen($key) > self::MAX_TOKEN_LENGTH ? null : self::verifySigned($key, self::TOKEN_PREFIX);
+        if ($payload === null || ($payload['v'] ?? null) !== 1
             || !is_string($payload['kid'] ?? null) || preg_match('/^[0-9a-f]{16}$/', $payload['kid']) !== 1
             || !is_string($payload['iid'] ?? null) || preg_match(self::INSTALLATION_PATTERN, $payload['iid']) !== 1) {
             return null;

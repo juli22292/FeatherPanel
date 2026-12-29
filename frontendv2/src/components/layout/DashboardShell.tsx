@@ -28,6 +28,7 @@ import BackgroundWrapper from '@/components/theme/BackgroundWrapper';
 import { ConfiguredLinks } from '@/components/branding/ConfiguredLinks';
 import { MaintenanceGate } from '@/components/layout/MaintenanceGate';
 import { ImpersonationBanner } from '@/components/layout/ImpersonationBanner';
+import { OfficialNoticeBanner } from '@/components/admin/OfficialNoticeBanner';
 import { AdminOpenTicketsBanner } from '@/components/dashboard/AdminOpenTicketsBanner';
 import GlobalSearchDialog from '@/components/global-search/DeferredGlobalSearchDialog';
 import KeyboardShortcuts from '@/components/global-search/KeyboardShortcuts';
@@ -210,7 +211,10 @@ export default function DashboardShell({ children }: { children: React.ReactNode
                                         >
                                             <PluginSlot id='shell.page-header' className='contents'>
                                                 {!useFullBleedLayout && (
-                                                    <AdminOpenTicketsBanner className='mb-5 shrink-0' />
+                                                    <>
+                                                        <OfficialNoticeBanner className='mb-5' />
+                                                        <AdminOpenTicketsBanner className='mb-5 shrink-0' />
+                                                    </>
                                                 )}
                                             </PluginSlot>
                                             <ImpersonationBanner />

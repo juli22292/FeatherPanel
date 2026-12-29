@@ -1,5 +1,8 @@
 <?php
 
+
+declare(strict_types=1);
+
 /*
  * This file is part of FeatherPanel.
  *
@@ -15,13 +18,19 @@
  * See the LICENSE file or <https://www.gnu.org/licenses/>.
  */
 
-declare(strict_types=1);
-
 namespace App\Controllers\Admin;
 
+use App\Chat\Activity;
+use App\Chat\Database;
+use App\Helpers\DemoGuard;
+use App\Helpers\StepUpAuth;
 use App\Helpers\ApiResponse;
+use App\CloudFlare\CloudFlareRealIP;
+use App\Services\Updates\ForkUpdater;
 use App\Services\License\PanelLicense;
 use App\Services\License\LicenseIssuer;
+use App\Services\License\LicenseReport;
+use App\Services\Updates\OfficialReset;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -29,7 +38,7 @@ final class LicenseController
 {
     public function status(): Response
     {
-        return ApiResponse::success(PanelLicense::status(), 'License status', 200);
+        return ApiResponse::success(PanelLicense::status() + ['notice' => LicenseReport::notice()], 'License status', 200);
     }
 
     public function activate(Request $request): Response
@@ -51,7 +60,7 @@ final class LicenseController
             return ApiResponse::error('The activation key is not valid', $codes[$result['reason']] ?? 'LICENSE_KEY_INVALID', 422);
         }
 
-        return ApiResponse::success(PanelLicense::status(), 'Panel activated', 200);
+        return ApiResponse::success(PanelLicense::status() + ['notice' => LicenseReport::notice()], 'Panel activated', 200);
     }
 
     public function issuerStatus(): Response
@@ -121,6 +130,89 @@ final class LicenseController
         }
 
         return ApiResponse::success($result + LicenseIssuer::status(), 'Activation key revoked', 200);
+    }
+
+    /** Create the access token for the owner's Admin Control Center. It is shown once. */
+    public function createControlToken(Request $request): Response
+    {
+        if (!LicenseIssuer::isEnabled()) {
+            return ApiResponse::error('Issuing is not enabled on this panel', 'LICENSE_ISSUER_DISABLED', 409);
+        }
+        $refusal = DemoGuard::denyIfDemo() ?? StepUpAuth::require($request, StepUpAuth::ACTION_LICENSE_CONTROL);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+        $token = LicenseIssuer::createControlToken();
+        self::log($request, 'license_control_token_created', 'Created the access token of the Admin Control Center');
+
+        return ApiResponse::success(['token' => $token] + LicenseIssuer::status(), 'Access token created', 201);
+    }
+
+    public function removeControlToken(Request $request): Response
+    {
+        LicenseIssuer::removeControlToken();
+        self::log($request, 'license_control_token_removed', 'Removed the access token of the Admin Control Center');
+
+        return ApiResponse::success(LicenseIssuer::status(), 'Access token removed', 200);
+    }
+
+    /** Whether this panel can move to the official FeatherPanel, and what would be lost. */
+    public function officialStatus(): Response
+    {
+        $features = ForkUpdater::health()['features'] ?? null;
+        [$status, $history] = is_array($features) ? ForkUpdater::call('/history') : [503, []];
+        $latest = $history['data']['entries'][0] ?? null;
+
+        return ApiResponse::success([
+            'notice' => LicenseReport::notice(),
+            'upstream' => OfficialReset::UPSTREAM_VERSION,
+            'blocked' => match (true) {
+                LicenseIssuer::isEnabled() => 'issuer',
+                !is_array($features) || $status !== 200 => 'updater_missing',
+                !in_array('official', $features, true) => 'updater_outdated',
+                default => null,
+            },
+            'busy' => (bool) ($history['data']['busy'] ?? false),
+            'last' => is_array($latest) && ($latest['action'] ?? null) === 'official'
+                ? ['result' => $latest['result'], 'error' => $latest['error'] ?? null, 'step' => $latest['step'] ?? null, 'finished_at' => $latest['finished_at']]
+                : null,
+            'lost' => (new OfficialReset(Database::getPdoConnection(), APP_ADDONS_DIR))->summary(),
+        ], 'Official FeatherPanel', 200);
+    }
+
+    public function startOfficial(Request $request): Response
+    {
+        $refusal = DemoGuard::denyIfDemo() ?? StepUpAuth::require($request, StepUpAuth::ACTION_PANEL_OFFICIAL);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+        if (self::stringField($request, 'confirm') !== 'FeatherPanel') {
+            return ApiResponse::error('Type FeatherPanel to confirm', 'OFFICIAL_CONFIRMATION_REQUIRED', 400);
+        }
+        if (LicenseIssuer::isEnabled()) {
+            return ApiResponse::error('This panel issues the activation keys of other panels', 'OFFICIAL_ISSUER_PANEL', 409);
+        }
+        [$status] = ForkUpdater::call('/official', ['confirm' => 'official']);
+        if ($status !== 202) {
+            return match ($status) {
+                409 => ApiResponse::error('The updater is busy', 'OFFICIAL_UPDATER_BUSY', 409),
+                404 => ApiResponse::error('The updater on this server is too old', 'OFFICIAL_UPDATER_OUTDATED', 409),
+                default => ApiResponse::error('The updater on this server is not available', 'OFFICIAL_UPDATER_UNAVAILABLE', 503),
+            };
+        }
+        self::log($request, 'trigger_official_switch', 'Started the move to the official FeatherPanel');
+
+        return ApiResponse::success(null, 'Move started', 202);
+    }
+
+    private static function log(Request $request, string $name, string $context): void
+    {
+        Activity::createActivity([
+            'user_uuid' => $request->attributes->get('user')['uuid'] ?? null,
+            'name' => $name,
+            'context' => $context,
+            'ip_address' => CloudFlareRealIP::getRealIP(),
+        ]);
     }
 
     private static function stringField(Request $request, string $name): string

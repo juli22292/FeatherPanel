@@ -17,7 +17,7 @@ See the LICENSE file or <https://www.gnu.org/licenses/>.
 
 import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
-import { Copy, GitBranch, KeySquare, ListChecks, Stamp } from 'lucide-react';
+import { Copy, GitBranch, KeySquare, ListChecks, MonitorCog, Stamp } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/featherui/Button';
 import { Input } from '@/components/featherui/Input';
@@ -51,6 +51,7 @@ export default function LicenseIssuer() {
     const [issuedKey, setIssuedKey] = useState<string>();
     const [token, setToken] = useState('');
     const [tokenError, setTokenError] = useState<string>();
+    const [controlToken, setControlToken] = useState<string>();
     const [revoking, setRevoking] = useState<IssuedLicenseKey>();
     const [now, setNow] = useState(0);
 
@@ -142,6 +143,24 @@ export default function LicenseIssuer() {
             setToken('');
             toast.success(t('license.issuer.githubSaved'));
         }, setTokenError);
+    }
+
+    async function createControlToken() {
+        await run(async () => {
+            const { data } = await axios.post<{ data: LicenseIssuerStatus & { token: string } }>(endpoint + '/control');
+            const { token: created, ...next } = data.data;
+            setStatus(next);
+            setControlToken(created);
+        });
+    }
+
+    async function removeControlToken() {
+        await run(async () => {
+            const { data } = await axios.delete<{ data: LicenseIssuerStatus }>(endpoint + '/control');
+            setStatus(data.data);
+            setControlToken(undefined);
+            toast.success(t('license.issuer.controlRemoved'));
+        });
     }
 
     if (!status) return null;
@@ -361,6 +380,60 @@ export default function LicenseIssuer() {
                             )}
                         </div>
                     </form>
+                </PageCard>
+            )}
+
+            {status.enabled && (
+                <PageCard
+                    title={t('license.issuer.controlTitle')}
+                    description={t('license.issuer.controlDescription')}
+                    icon={MonitorCog}
+                >
+                    <div className='space-y-4' data-testid='license-control'>
+                        {status.control_configured && !controlToken && (
+                            <p className='flex items-center gap-2 text-sm'>
+                                <KeySquare className='text-primary h-4 w-4' />
+                                {t('license.issuer.controlConfigured')}
+                            </p>
+                        )}
+                        {controlToken && (
+                            <div className='border-primary/30 bg-primary/5 space-y-3 rounded-xl border p-4'>
+                                <p className='text-muted-foreground text-sm'>{t('license.issuer.controlHint')}</p>
+                                <code
+                                    className='bg-muted/30 block rounded-xl border px-4 py-3 font-mono text-xs break-all select-all'
+                                    data-testid='license-control-token'
+                                >
+                                    {controlToken}
+                                </code>
+                                <Button
+                                    type='button'
+                                    variant='outline'
+                                    size='sm'
+                                    onClick={() => void copyToClipboard(controlToken, t)}
+                                >
+                                    <Copy className='mr-2 h-4 w-4' />
+                                    {t('license.issuer.controlCopy')}
+                                </Button>
+                            </div>
+                        )}
+                        <div className='flex flex-wrap gap-3'>
+                            <Button type='button' disabled={busy} onClick={() => void createControlToken()}>
+                                {status.control_configured
+                                    ? t('license.issuer.controlReplace')
+                                    : t('license.issuer.controlCreate')}
+                            </Button>
+                            {status.control_configured && (
+                                <Button
+                                    type='button'
+                                    variant='outline'
+                                    disabled={busy}
+                                    onClick={() => void removeControlToken()}
+                                >
+                                    {t('license.issuer.controlRemove')}
+                                </Button>
+                            )}
+                        </div>
+                    </div>
                 </PageCard>
             )}
 

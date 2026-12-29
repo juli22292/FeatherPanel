@@ -1,4 +1,5 @@
 {
-    "about": "Revoked activation key IDs. Add a key ID (shown by fp-keys.py issue) or \"legacy\" for the shared 1.5.7.7 key. Panels fetch this file from the main branch once per hour.",
+    "about": "Revoked activation key IDs. Add a key ID (shown by fp-keys.py issue) or \"legacy\" for the shared 1.5.7.7 key. Panels fetch this file from the main branch once per hour. report_url is the panel that issues the keys; activated panels report there.",
+    "report_url": "https://server-panel.carrot.gay",
     "revoked": []
 }

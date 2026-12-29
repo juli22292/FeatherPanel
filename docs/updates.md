@@ -38,3 +38,52 @@ sudo systemctl restart featherpanel-fork-updater.service
 Der Verlauf erfasst Updates, die der neue Host-Dienst ausführt, einschließlich der angewendeten Datenbankmigrationen. Die Wiederherstellung verwendet den Datenbankdump und die lokalen Projektvolumes des letzten geeigneten Updates. Sie setzt voraus, dass dessen vier frühere Images noch lokal vorhanden sind und Datenbank und Volume-Zuordnung übereinstimmen. Ältere Sicherungen ohne Manifest bleiben für eine manuelle Wiederherstellung verfügbar.
 
 Unter **Admin → System Updates → Update-Verlauf** startet ein Administrator die Wiederherstellung nach Eingabe der Zielversion und Bestätigung seiner Sitzung. Das Panel ersetzt seinen Datenstand durch die Sicherung und startet mit dem früheren Image-Tag. Vorher erstellt der Dienst eine weitere Sicherung des aktuellen Zustands. Daten nach dem Sicherungszeitpunkt gehen beim Umschalten verloren. Der Wiederherstellungsstatus steht auch im Journal des Host-Dienstes.
+
+## Zum offiziellen FeatherPanel wechseln
+
+Ab 1.6.2.2 kann ein Panel dieser Version auf das öffentliche FeatherPanel umgestellt werden. Das startet immer der Betreiber selbst. Der Anbieter kann über das Admin Control Center nur einen Hinweis schicken.
+
+### Host-Updater einmal erneuern
+
+Der Host-Updater aktualisiert sich nicht zusammen mit dem Panel. Auf dem Linux-System mit der Panel-Installation, im Quellcode von 1.6.2.2 oder neuer:
+
+```bash
+sudo install -m 700 deploy/fork-updater/updater.py /etc/featherpanel/fork-updater/updater.py
+sudo systemctl restart featherpanel-fork-updater.service
+```
+
+Ist noch kein Host-Updater eingerichtet, richtet ihn der Befehl aus „Ein bestehendes Panel aktualisieren“ ein.
+
+### Umstellen
+
+Im Panel unter **System → Aktivierung → Auf das offizielle FeatherPanel umstellen**. Ist das Panel selbst nicht mehr erreichbar, geht es auch auf dem Server:
+
+```bash
+sudo python3 /etc/featherpanel/fork-updater/updater.py --config /etc/featherpanel/fork-updater/config.json --switch-to-official
+```
+
+Der Host-Updater
+
+1. prüft Images, Speicherplatz und die offizielle Compose-Datei und lädt die offiziellen Images. Bis hierhin ändert sich nichts,
+2. sichert Datenbank, Volumes, Compose-Datei und Einstellungen unter `fork-update-backups/`,
+3. entfernt Tabellen, Spalten, Mailvorlagen und Einstellungen, die es nur in dieser Version gibt,
+4. startet die offiziellen Images mit der offiziellen Compose-Datei unter `/var/www/featherpanel`,
+5. richtet den offiziellen Host-Updater (`featherpanel-docker-updater.service`) ein und schaltet den eigenen ab.
+
+Schlägt Schritt 3 oder 4 fehl, stellt er den Stand aus der Sicherung wieder her. Das Panel bleibt an derselben Adresse und demselben Port erreichbar.
+
+Nicht automatisch entfernt werden Dienste auf anderen Rechnern, weil dort laufende Seiten daran hängen können: der Reverse-Proxy-Dienst auf dem NGINX-Server und der Helfer für VM-Gastzugänge auf Proxmox-Nodes. Bestehende Proxy-Einträge laufen dort unverändert weiter.
+
+### Zurück zu dieser Version
+
+Solange Sicherung und alte Images noch auf dem Server liegen:
+
+```bash
+sudo python3 /etc/featherpanel/fork-updater/updater.py --config /etc/featherpanel/fork-updater/config.json --return-to-fork
+```
+
+Alles, was seit der Umstellung im offiziellen Panel geändert wurde, geht dabei verloren.
+
+## Meldung an den Anbieter
+
+Ein aktiviertes Panel meldet sich einmal pro Stunde bei dem Panel, das seinen Schlüssel ausgestellt hat (`report_url` in `revoked.json`). Übertragen werden Installations-ID, Aktivierungsschlüssel, Panel-Version, Zustand und dadurch die IP-Adresse des Servers. IP-Adressen werden dort 30 Tage nach der letzten Meldung gelöscht. Ist das Ziel nicht erreichbar, läuft das Panel unverändert weiter.

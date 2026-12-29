@@ -4,6 +4,12 @@
 This service deliberately accepts no image, tag, repository, or command from
 the HTTP request. Only the latest stable release of the configured repository
 can be installed, using the existing Compose project and its persistent data.
+
+The second operation moves the panel to the official FeatherPanel: official
+images and Compose file, a database without this fork's additions, and the
+official host updater instead of this one. On the host it is also available as
+    updater.py --config <config.json> --switch-to-official
+    updater.py --config <config.json> --return-to-fork
 """
 
 from __future__ import annotations
@@ -49,6 +55,17 @@ RELEASE_PUBLIC_KEY = "65b7db6345ba616b74d3857d91dba64c6a93792e2586e9edfabe4588cb
 MANIFEST_NAME = "SHA256SUMS"
 SIGNATURE_NAME = "SHA256SUMS.sig"
 MAX_MANIFEST_SIZE = 64 * 1024
+
+# The official project. Its host updater only works with these fixed paths.
+OFFICIAL_REPOSITORY = "MythicalLTD/FeatherPanel"
+OFFICIAL_IMAGE = "ghcr.io/mythicalltd/featherpanel-{}:latest"
+OFFICIAL_ROOT = Path("/var/www/featherpanel")
+OFFICIAL_UPDATER = "featherpanel-docker-updater.service"
+FORK_UPDATER = "featherpanel-fork-updater.service"
+# Compose settings that only this fork's docker-compose.yml knows.
+FORK_VARIABLES = {"FEATHERPANEL_IMAGE_TAG", "FEATHERPANEL_BIND_ADDRESS", "UPDATE_REPOSITORY",
+                  "FEATHERPANEL_LOCAL_CUSTOMIZATION"}
+MAX_OFFICIAL_FILE = 2 * 1024 * 1024
 
 
 # Ed25519 signature verification (RFC 8032), kept in this file so the host
@@ -378,6 +395,8 @@ class Updater:
 
     def restorable(self, history: list[dict] | None = None) -> dict | None:
         entries = self.records() if history is None else history
+        if entries and entries[0]["action"] == "official" and entries[0]["result"] == "success":
+            return None
         source = next((item for item in entries if item["action"] == "update" and item.get("backup")), None)
         if source is None or source["result"] not in ("success", "failed"):
             return None
@@ -396,7 +415,7 @@ class Updater:
         entries = self.records()
         available = self.restorable(entries) if not self.busy.locked() else None
         return {
-            "entries": [{key: value for key, value in item.items() if key not in ("backup", "source")}
+            "entries": [{key: value for key, value in item.items() if key not in ("backup", "source", "files", "services")}
                         for item in entries],
             "busy": self.busy.locked(),
             "restore": {"id": available["id"], "version": available["from"]} if available else None,
@@ -438,6 +457,10 @@ class Updater:
 
     @staticmethod
     def restore_tar_filter(member: tarfile.TarInfo, destination: str) -> tarfile.TarInfo:
+        # Panel volumes contain links with an absolute target (storage/data/storage-data), which data_filter
+        # refuses. The link itself is harmless, and data_filter still refuses every file that would go through one.
+        if member.issym() and not member.name.startswith("/") and ".." not in Path(member.name).parts:
+            return member.replace(uname=None, gname=None, deep=False)
         filtered = tarfile.data_filter(member, destination)
         return filtered.replace(uid=member.uid, gid=member.gid, uname=None, gname=None,
                                 mode=member.mode & 0o0777)
@@ -608,13 +631,322 @@ class Updater:
                 entry["finished_at"] = datetime.now(timezone.utc).isoformat()
                 self.store_record(entry)
 
-    def start(self, restore_id: str | None = None) -> bool:
+    # --- Official FeatherPanel -------------------------------------------------
+
+    def official_compose(self) -> list[str]:
+        return ["docker", "compose", "--project-name", self.project, "--project-directory", str(OFFICIAL_ROOT),
+                "--env-file", str(OFFICIAL_ROOT / ".env"), "-f", str(OFFICIAL_ROOT / "docker-compose.yml")]
+
+    def panel_cli(self, *arguments: str) -> str:
+        """Run a command of the installed release in a fresh container, not in the running one."""
+        return run(self.compose() + ["run", "--rm", "--no-deps", "-T", "--entrypoint", "php", "backend",
+                                     "/var/www/html/cli", "official", *arguments])
+
+    def read_volume_env(self) -> None:
+        if not (self.volume_mounts().get(f"{self.project}_featherpanel_config", Path("/nonexistent")) / ".env").is_file():
+            raise RuntimeError("The panel configuration volume has no .env file with the encryption key")
+
+    @staticmethod
+    def image_version(image: str) -> str:
+        source = run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "cat", image,
+                      "/var/www/html/boot/constants.php"])
+        match = INSTALLED_VERSION_PATTERN.search(source)
+        if not match:
+            raise RuntimeError("The official image does not state its version")
+        return match.group(1)
+
+    @staticmethod
+    def official_file(tag: str, name: str) -> bytes:
+        version_parts(tag)
+        url = f"https://raw.githubusercontent.com/{OFFICIAL_REPOSITORY}/{tag}/{name}"
+        with urllib.request.urlopen(url, timeout=30) as response:
+            content = response.read(MAX_OFFICIAL_FILE + 1)
+        if not content or len(content) > MAX_OFFICIAL_FILE:
+            raise RuntimeError(f"The official file {name} has an unexpected size")
+        return content
+
+    def official_environment(self) -> str:
+        """The panel's settings for the official Compose file, without the ones only this fork knows."""
+        lines, values = [], {}
+        for line in self.env_file.read_text().splitlines():
+            name, separator, value = line.partition("=")
+            name = name.strip().removeprefix("export ").strip()
+            if separator and not name.startswith("#"):
+                values[name] = value.strip().strip("\"'")
+                if name in FORK_VARIABLES or name == "FEATHERPANEL_PANEL_PORT":
+                    continue
+            lines.append(line)
+        # The official file publishes the port on every address. Compose accepts "address:port" in the
+        # same variable, so a panel behind a local reverse proxy does not become public by the move.
+        address = values.get("FEATHERPANEL_BIND_ADDRESS") or "127.0.0.1"
+        port = values.get("FEATHERPANEL_PANEL_PORT") or "4831"
+        lines.append(f"FEATHERPANEL_PANEL_PORT={port}" if address == "0.0.0.0" else f"FEATHERPANEL_PANEL_PORT={address}:{port}")
+        return "\n".join(lines) + "\n"
+
+    def check_official_compose(self, content: bytes) -> None:
+        """Let Compose read the official file with this panel's settings before anything is changed."""
+        with tempfile.TemporaryDirectory(prefix="official-", dir=self.backup_root) as directory:
+            (Path(directory) / "docker-compose.yml").write_bytes(content)
+            environment = Path(directory) / ".env"
+            environment.touch(mode=0o600)
+            environment.write_text(self.official_environment())
+            config = json.loads(run(["docker", "compose", "--project-name", self.project, "--project-directory", directory,
+                                     "--env-file", str(environment), "-f", str(Path(directory) / "docker-compose.yml"),
+                                     "config", "--format", "json"]))
+        services = config.get("services", {})
+        for service in SERVICES:
+            if services.get(service, {}).get("image") != OFFICIAL_IMAGE.format(service):
+                raise RuntimeError(f"The official Compose file does not use the official {service} image")
+        if "juli22292" in json.dumps(config):
+            raise RuntimeError("The official Compose file still refers to this fork")
+        used = {f"{self.project}_{mount['source']}" for service in services.values()
+                for mount in service.get("volumes", []) if mount.get("type") == "volume"}
+        missing = set(self.volume_mounts()) - used
+        if missing:
+            raise RuntimeError(f"The official Compose file does not use these data volumes: {', '.join(sorted(missing))}")
+
+    def check_free_space(self) -> None:
+        """Backup and a possible way back each need room for the panel's data."""
+        size = sum(int(run(["du", "-sb", str(mount)]).split()[0]) for mount in self.volume_mounts().values())
+        size += int(run(["docker", "exec", "featherpanel_mysql", "du", "-sb", "/var/lib/mysql"]).split()[0])
+        needed = 2 * size + 1024 ** 3
+        free = shutil.disk_usage(self.backup_root).free
+        if free < needed:
+            raise RuntimeError(f"Not enough free disk space: {needed / 1024 ** 3:.1f} GiB needed, {free / 1024 ** 3:.1f} GiB free")
+
+    @staticmethod
+    def write_file(path: Path, content: bytes, mode: int) -> None:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(stream.name, mode)
+        os.replace(stream.name, path)
+
+    def wait_until_official(self, version: str) -> None:
+        # The first start runs the official database migrations.
+        for _ in range(200):
+            try:
+                states = {service: run(["docker", "inspect", "--format",
+                                        "{{.Config.Image}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}",
+                                        f"featherpanel_{service}"]).split() for service in ("backend", "frontendv2", "mcp")}
+                runner = run(["docker", "inspect", "--format", "{{.Config.Image}} {{.State.Status}}", "featherpanel_async_runner"]).split()
+                if (all(state == [OFFICIAL_IMAGE.format(service), "running", "healthy"] for service, state in states.items())
+                        and runner == [OFFICIAL_IMAGE.format("async-runner"), "running"]
+                        and self.installed_version() == version):
+                    return
+            except RuntimeError:
+                pass
+            time.sleep(3)
+        raise RuntimeError(f"The official panel {version} did not become healthy within ten minutes")
+
+    def switch_to_official(self) -> None:
+        self.backup_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (self.backup_root / "update.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            image = run(["docker", "inspect", "--format", "{{.Config.Image}}", "featherpanel_backend"])
+            if not image.startswith("ghcr.io/juli22292/featherpanel-backend:"):
+                raise RuntimeError("The running backend is not a published image from this fork")
+            current = self.installed_version()
+            entry = self.new_record("official", current, "official")
+            paused = []
+
+            def step(name: str) -> None:
+                entry["step"] = name
+                self.store_record(entry)
+
+            step("prepare")
+            changed = False
+            try:
+                # Everything that can fail without touching the panel comes first.
+                self.check_compose_images(current, dict(os.environ, FEATHERPANEL_IMAGE_TAG=current))
+                self.check_local_images(current)
+                info = json.loads(self.panel_cli("check").splitlines()[-1])
+                if info["version"] != current:
+                    raise RuntimeError("The installed release does not match the running panel")
+                if info["issuer"]:
+                    raise RuntimeError("This panel issues the activation keys of other panels and cannot be moved")
+                self.read_volume_env()
+                self.check_free_space()
+                step("download")
+                for service in SERVICES:
+                    run(["docker", "pull", OFFICIAL_IMAGE.format(service)])
+                target = self.image_version(OFFICIAL_IMAGE.format("backend"))
+                if version_parts(target) < version_parts(info["upstream"]):
+                    raise RuntimeError(f"The official release {target} is older than {info['upstream']}, which this panel is based on")
+                entry["to"] = target
+                compose_file = self.official_file(target, "docker-compose.yml")
+                installer = self.official_file(target, "installer/install.bash")
+                if b"--refresh-docker-updater-only" not in installer:
+                    raise RuntimeError("The official installer cannot set up its host updater")
+                self.check_official_compose(compose_file)
+                environment = self.official_environment()
+
+                step("backup")
+                paused = self.running_writers()
+                entry["services"] = paused
+                run(self.compose() + ["stop", *paused])
+                before = self.migrations()
+                backup = self.backup(current)
+                entry["files"] = self.keep_official_files(backup)
+                entry["backup"] = backup.name
+
+                step("reset")
+                changed = True
+                self.panel_cli("reset", "--confirm")
+
+                step("start")
+                others = [service for service in paused if service not in SERVICES]
+                if others:
+                    run(self.compose() + ["start", *others])
+                OFFICIAL_ROOT.mkdir(parents=True, exist_ok=True)
+                self.write_file(OFFICIAL_ROOT / "docker-compose.yml", compose_file, 0o644)
+                self.write_file(OFFICIAL_ROOT / ".env", environment.encode(), 0o600)
+                run(self.official_compose() + ["up", "-d", "--no-build", "--no-deps", "--pull", "never", *SERVICES])
+                self.wait_until_official(target)
+                after = self.migrations()
+                entry["migrations"] = sorted(after - before) if before is not None and after is not None else None
+            except Exception as error:
+                entry["error"] = str(error)[-500:]
+                try:
+                    if changed:
+                        self.return_files_and_data(entry)
+                    elif paused:
+                        run(self.compose() + ["start", *paused])
+                    entry["result"] = "failed"
+                except Exception as second:
+                    entry["result"] = "broken"
+                    entry["error"] += f" | The way back failed: {second}"
+                    raise
+                finally:
+                    entry["finished_at"] = datetime.now(timezone.utc).isoformat()
+                    self.store_record(entry)
+                raise
+
+            entry["result"] = "success"
+            entry["warnings"] = self.finish_official(installer, info.get("report"))
+            step("done")
+            entry["finished_at"] = datetime.now(timezone.utc).isoformat()
+            self.store_record(entry)
+            self.last_result = f"Moved {current} to the official {target}; backup at {self.backup_root / entry['backup']}"
+            print(self.last_result, flush=True)
+            for warning in entry["warnings"]:
+                print(f"Warning: {warning}", flush=True)
+            self.hand_over(OFFICIAL_UPDATER if not entry["warnings"] else None, FORK_UPDATER)
+
+    @staticmethod
+    def keep_official_files(backup: Path) -> list[str]:
+        """Remember what was at the official paths, so that the way back can restore it."""
+        kept = []
+        for name in ("docker-compose.yml", ".env"):
+            if (OFFICIAL_ROOT / name).is_file():
+                shutil.copy2(OFFICIAL_ROOT / name, backup / f"official-root{name if name.startswith('.') else '-' + name}")
+                kept.append(name)
+        return kept
+
+    def finish_official(self, installer: bytes, report: dict | None) -> list[str]:
+        """The panel already runs; whatever fails here is reported and does not undo the move."""
+        warnings = []
+        try:
+            if not shutil.which("socat"):
+                run(["apt-get", "install", "-y", "socat"], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+            path = self.backup_root / "official-install.bash"
+            self.write_file(path, installer, 0o700)
+            # The official installer writes its own updater files and enables its service.
+            run(["bash", str(path), "--refresh-docker-updater-only"])
+            path.unlink()
+            run(["systemctl", "is-enabled", OFFICIAL_UPDATER])
+        except Exception as error:
+            warnings.append(f"The official host updater could not be set up: {str(error)[-300:]}")
+        if report:
+            try:
+                request = urllib.request.Request(report["url"], data=json.dumps(report["body"]).encode(),
+                                                 headers={"Content-Type": "application/json", "User-Agent": "ServerPanel-License"})
+                with urllib.request.urlopen(request, timeout=10):
+                    pass
+            except Exception as error:
+                print(f"The panel owner could not be told about the move: {error}", flush=True)
+        return warnings
+
+    @staticmethod
+    def hand_over(start: str | None, stop: str) -> None:
+        """Replace one host updater by the other from outside, because this process may be the one that stops."""
+        commands = [f"systemctl disable --now {stop}"]
+        if start:
+            commands.append(f"systemctl enable {start}; systemctl restart {start}")
+        run(["systemd-run", "--collect", "--on-active=5", "/bin/sh", "-c", "; ".join(commands)])
+
+    def return_files_and_data(self, entry: dict) -> None:
+        """Bring back files, database, volumes and containers from the backup of an official move."""
+        for service in SERVICES:
+            name = f"featherpanel_{service}".replace("async-runner", "async_runner")
+            if name in run(["docker", "ps", "-a", "--format", "{{.Names}}"]).splitlines():
+                run(["docker", "rm", "-f", name])
+        directory = self.backup_root / entry["backup"]
+        for name in ("docker-compose.yml", ".env"):
+            path = OFFICIAL_ROOT / name
+            kept = directory / f"official-root{name if name.startswith('.') else '-' + name}"
+            if name in entry["files"]:
+                shutil.copy2(kept, path)
+            elif path.exists():
+                path.unlink()
+        shutil.copy2(directory / "docker-compose.yml", self.compose_file)
+        shutil.copy2(directory / "panel.env", self.env_file)
+
+        others = [service for service in self.running_writers() if service not in SERVICES]
+        if others:
+            run(self.compose() + ["stop", *others])
+        manifest = json.loads((directory / "manifest.json").read_text())
+        mounts = self.volume_mounts()
+        for filename, digest in manifest["files"].items():
+            if self.file_digest(directory / filename) != digest:
+                raise RuntimeError(f"The backup file {filename} did not pass its integrity check")
+        for filename in manifest["files"]:
+            if filename == "database.sql":
+                continue
+            mount = mounts[filename.removesuffix(".tar.gz")]
+            work = Path(tempfile.mkdtemp(prefix=".fp-return-", dir=mount.parent))
+            (work / "new").mkdir()
+            with tarfile.open(directory / filename, "r:gz") as archive:
+                archive.extractall(work / "new", filter=self.restore_tar_filter)
+            mount.rename(work / "old")
+            (work / "new").rename(mount)
+            shutil.rmtree(work)
+        self.import_database(directory / "database.sql")
+        self.set_image_tag(entry["from"])
+        self.restart_services(entry["from"], entry.get("services", []))
+
+    def return_to_fork(self) -> None:
+        """Undo the last successful move. Everything changed in the official panel since then is lost."""
+        with (self.backup_root / "update.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            source = next((item for item in self.records() if item["action"] == "official"), None)
+            if source is None or source["result"] not in ("success", "broken"):
+                raise RuntimeError("There is no move to the official FeatherPanel to undo")
+            self.check_local_images(source["from"])
+            entry = self.new_record("return", source["to"], source["from"])
+            self.store_record(entry)
+            try:
+                self.return_files_and_data(source)
+                entry["result"] = "success"
+            except Exception as error:
+                entry["result"], entry["error"] = "failed", str(error)[-500:]
+                raise
+            finally:
+                entry["finished_at"] = datetime.now(timezone.utc).isoformat()
+                self.store_record(entry)
+            print(f"Returned to {source['from']}", flush=True)
+            self.hand_over(FORK_UPDATER, OFFICIAL_UPDATER)
+
+    def start(self, restore_id: str | None = None, official: bool = False) -> bool:
         if not self.busy.acquire(blocking=False):
             return False
 
         def worker() -> None:
             try:
-                if restore_id is None:
+                if official:
+                    self.switch_to_official()
+                elif restore_id is None:
                     self.update()
                 else:
                     self.restore(restore_id)
@@ -661,10 +993,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.respond(200, {"service": "featherpanel-fork-updater", "protocol": 1,
                            "repository": REPOSITORY, "busy": self.updater.busy.locked(),
-                           "features": ["history", "restore"]})
+                           "features": ["history", "restore", "official"]})
 
     def do_POST(self) -> None:
-        if self.path not in ("/update", "/restore"):
+        if self.path not in ("/update", "/restore", "/official"):
             self.respond(404, {"success": False, "message": "Not found"})
             return
         if not self.authorized():
@@ -696,7 +1028,15 @@ class Handler(BaseHTTPRequestHandler):
             if snapshot is None or snapshot["id"] != restore_id or snapshot["from"] != confirmed_version:
                 self.respond(409, {"success": False, "message": "The backup is no longer available"})
                 return
-        if not self.updater.start(restore_id):
+        if self.path == "/official":
+            try:
+                confirmed = json.loads(body)["confirm"] == "official"
+            except (KeyError, TypeError, ValueError):
+                confirmed = False
+            if not confirmed:
+                self.respond(400, {"success": False, "message": "The move is not confirmed"})
+                return
+        if not self.updater.start(restore_id, self.path == "/official"):
             self.respond(409, {"success": False, "message": "An updater operation is already running"})
             return
         self.respond(202, {"success": True, "message": "Updater operation started", "data": {"status": "started"}})
@@ -705,9 +1045,18 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--switch-to-official", action="store_true", help="move this panel to the official FeatherPanel")
+    action.add_argument("--return-to-fork", action="store_true", help="undo that move with its backup")
     args = parser.parse_args()
     with open(args.config, encoding="utf-8") as config_file:
         updater = Updater(json.load(config_file))
+    if args.switch_to_official or args.return_to_fork:
+        try:
+            updater.switch_to_official() if args.switch_to_official else updater.return_to_fork()
+        except Exception as error:
+            raise SystemExit(f"Failed: {error}") from error
+        return
     Handler.updater = updater
     ThreadingHTTPServer((updater.bind_host, updater.port), Handler).serve_forever()
 
