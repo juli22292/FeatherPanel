@@ -111,7 +111,7 @@
             "lostSubdomainRequests": "Offene Subdomain-Anfragen, die gelöscht werden: {count}",
             "lostAddressSubdomains": "Subdomains mit eigener IP-Adresse, die bestehen bleiben: {count}",
             "lostGuestAccess": "Gespeicherte Gastzugänge von VMs, die gelöscht werden: {count}",
-            "process": "Zuerst wird eine vollständige Sicherung angelegt. Das Panel ist dann einige Minuten nicht erreichbar und startet mit FeatherPanel {version}. Schlägt etwas fehl, stellt der Host-Updater den jetzigen Stand wieder her.",
+            "process": "Zuerst wird eine vollständige Sicherung angelegt. Das Panel ist dann einige Minuten nicht erreichbar und startet mit der aktuellen offiziellen Version (mindestens {version}). Schlägt etwas fehl, stellt der Host-Updater den jetzigen Stand wieder her.",
             "confirm": "Gib zur Bestätigung {word} ein",
             "start": "Jetzt umstellen",
             "running": "Die Umstellung läuft. Das Panel ist einige Minuten nicht erreichbar, lass diese Seite offen.",

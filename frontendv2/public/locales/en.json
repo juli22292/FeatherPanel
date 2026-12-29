@@ -111,7 +111,7 @@
             "lostSubdomainRequests": "Open subdomain requests that are deleted: {count}",
             "lostAddressSubdomains": "Subdomains with their own IP address that stay: {count}",
             "lostGuestAccess": "Stored guest logins of VMs that are deleted: {count}",
-            "process": "A full backup is created first. The panel is then unavailable for a few minutes and starts with FeatherPanel {version}. If anything fails, the host updater restores the current state.",
+            "process": "A full backup is created first. The panel is then unavailable for a few minutes and starts with the current official release ({version} or newer). If anything fails, the host updater restores the current state.",
             "confirm": "Type {word} to confirm",
             "start": "Move now",
             "running": "The move is running. The panel is unavailable for a few minutes, keep this page open.",

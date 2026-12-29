@@ -112,7 +112,7 @@ final class LicensePanels
         $pdo = Database::getPdoConnection();
         $ips = [];
         foreach ($pdo->query('SELECT * FROM featherpanel_license_panel_ips ORDER BY last_seen_at DESC')->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            $ips[$row['installation_id']][] = ['ip' => $row['ip'], 'last_seen_at' => (int) $row['last_seen_at']];
+            $ips[$row['installation_id']][] = ['ip' => $row['ip'], 'first_seen_at' => (int) $row['first_seen_at'], 'last_seen_at' => (int) $row['last_seen_at']];
         }
         $panels = [];
         foreach ($pdo->query('SELECT * FROM featherpanel_license_panels ORDER BY last_seen_at DESC')->fetchAll(\PDO::FETCH_ASSOC) as $row) {
