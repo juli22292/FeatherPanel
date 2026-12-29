@@ -292,7 +292,8 @@
         "started": "Wiederherstellung gestartet. Das Panel startet neu.",
         "reauth": "Eine Sicherung aus dem Update-Verlauf wiederherstellen",
         "official": "Auf offizielles FeatherPanel umgestellt",
-        "return": "Zurück zu dieser Version"
+        "return": "Zurück zu dieser Version",
+        "adopt": "Vom offiziellen FeatherPanel umgestellt"
     },
     "changelogs": {
         "title": "Changelogs",

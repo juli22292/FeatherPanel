@@ -142,7 +142,8 @@
         "started": "Restore started. The panel will restart.",
         "reauth": "Restore a panel update backup",
         "official": "Moved to the official FeatherPanel",
-        "return": "Returned to this version"
+        "return": "Returned to this version",
+        "adopt": "Moved from the official FeatherPanel"
     },
     "keptBackups": {
         "title": "Kept backups",

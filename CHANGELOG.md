@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.6.2.4 (ServerPanel)
+
+- One installer for everything: `install.sh` finds out by itself what is on the server. Without a panel it installs this version. An official FeatherPanel is checked, backed up completely and moved to this version, with all accounts, servers, nodes and settings and under the same address. If this version is already there, it only sets up or renews the host updater.
+- If a move fails or the server restarts in the middle of it, the previous panel comes back on its own. A lost SSH connection does not interrupt it. Installations with own changes that would get lost are refused before anything is changed.
+- `--pruefen` only checks and changes nothing.
+- The host updater and its backups now also work on servers with Python older than 3.11, such as Ubuntu 22.04 and Debian 11. Renew it once on these servers, see docs/updates.md.
+
 ## v1.6.2.3 (ServerPanel)
 
 - Restarting the host updater during an update no longer leaves the panel offline. The updater finishes the running update before it stops, and after a crash or a reboot it brings the panel back on its own.

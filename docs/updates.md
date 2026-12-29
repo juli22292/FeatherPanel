@@ -2,9 +2,44 @@
 
 Das Admin-Dashboard fragt stabile GitHub-Releases von `juli22292/FeatherPanel` ab. Entwürfe, Vorabversionen und Tags außerhalb der Formate `vMAJOR.MINOR.PATCH` und `vMAJOR.MINOR.PATCH.BUILD` werden ignoriert. Die installierte Version steht in `APP_VERSION`. Ein Klick auf „Nach Updates suchen“ aktualisiert die Abfrage nach frühestens einer Minute; sonst werden Ergebnisse 15 Minuten zwischengespeichert.
 
+## Installer: Neuinstallation und Umstieg vom offiziellen FeatherPanel
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/juli22292/FeatherPanel/main/install.sh | sudo bash
+```
+
+Der Installer erkennt selbst, was auf dem Server ist:
+
+| Gefunden | Was passiert |
+| --- | --- |
+| Kein Panel | Neuinstallation unter `/var/www/featherpanel` samt Host-Updater. Fehlt Docker, bietet er dessen Installation an. |
+| Offizielles FeatherPanel (stabile Version 1.5.0 bis 1.6.0, mit Docker) | Prüfung, Rückfrage, Umstieg auf diese Version |
+| Diese Version | Das Panel bleibt unverändert. Fehlt der Host-Updater oder ist er veraltet, richtet er ihn auf Rückfrage ein. |
+| Alles andere | Er nennt den Grund und ändert nichts. |
+
+Nur prüfen, ohne etwas zu ändern:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/juli22292/FeatherPanel/main/install.sh | sudo bash -s -- --pruefen
+```
+
+Weitere Optionen: `--ja` beantwortet alle Rückfragen mit Ja, `--port` und `--nur-lokal` gelten für Neuinstallationen. Gebraucht werden ein 64-Bit-Intel/AMD-Server mit systemd und Python ab 3.9 (Debian 11, Ubuntu 22.04 oder neuer).
+
+### Ablauf des Umstiegs
+
+1. Er prüft Container, Compose-Datei, Volumes, Passwörter und Speicherplatz. Eigene Anpassungen, die verloren gingen, lehnt er ab.
+2. Er lädt die Images, während das Panel weiterläuft.
+3. Er hält das Panel an und sichert Datenbank, Volumes, Compose-Datei und `.env` unter `/var/www/featherpanel/fork-update-backups/`. Wings und Gameserver laufen weiter.
+4. Er startet diese Version mit denselben Volumes, Passwörtern und demselben Port.
+5. Er vergleicht die Daten, prüft die Erreichbarkeit und ersetzt den offiziellen Host-Updater.
+
+Schlägt Schritt 3 bis 5 fehl, stellt er den alten Stand aus der Sicherung wieder her. Der Umstieg läuft als `featherpanel-fork-installer.service`: Eine getrennte SSH-Verbindung unterbricht ihn nicht, und nach einem Neustart des Servers mittendrin stellt der Dienst das alte Panel wieder her. Das Protokoll liegt unter `fork-update-backups/installer.log`.
+
+Danach ist das Panel gesperrt, bis der Aktivierungsschlüssel eingetragen ist. Der Installer zeigt die Installations-ID, für die der Anbieter ihn ausstellt. Zurück geht es später über [Zum offiziellen FeatherPanel wechseln](#zum-offiziellen-featherpanel-wechseln).
+
 ## Ein bestehendes Panel aktualisieren
 
-Ein bereits installiertes Panel behält seine Datenbank, Konfiguration und Docker-Volumes, wenn es mit demselben Compose-Projekt und denselben Volumes aktualisiert wird. Vor einer Umstellung von einem offiziellen Panel auf diesen Fork sind die verwendete Compose-Datei, Images, Umgebungsvariablen und Volumes zu prüfen und zu sichern. Der Fork-Updater übernimmt diese Umstellung nicht automatisch. Der normale Installer ist für eine Neuinstallation gedacht.
+Ein bereits installiertes Panel behält seine Datenbank, Konfiguration und Docker-Volumes, wenn es mit demselben Compose-Projekt und denselben Volumes aktualisiert wird. Für Neuinstallationen und für den Umstieg vom offiziellen FeatherPanel gibt es den [Installer](#installer-neuinstallation-und-umstieg-vom-offiziellen-featherpanel).
 
 Für die Update-Schaltfläche ab Version 1.4.3 wird einmalig ein Host-Dienst benötigt. Er läuft außerhalb der Panel-Container und hat Zugriff auf Docker, damit das Backend keinen Docker-Socket erhält. Auf einem Linux-Host mit systemd und einem bereits laufenden **Fork-Compose-Projekt `featherpanel`**:
 
@@ -57,7 +92,7 @@ Ist noch kein Host-Updater eingerichtet, richtet ihn der Befehl aus „Ein beste
 Ohne Quellcode auf dem Server geht es ab 1.6.2.3 auch so (Version anpassen):
 
 ```bash
-cd "$(mktemp -d)" && curl -fsSL --fail-early -O "https://raw.githubusercontent.com/juli22292/FeatherPanel/v1.6.2.3/deploy/fork-updater/{install.sh,updater.py}" && sudo bash install.sh --renew
+cd "$(mktemp -d)" && curl -fsSL --fail-early -O "https://raw.githubusercontent.com/juli22292/FeatherPanel/v1.6.2.4/deploy/fork-updater/{install.sh,updater.py}" && sudo bash install.sh --renew
 ```
 
 ### Umstellen

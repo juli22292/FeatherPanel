@@ -1,57 +1,93 @@
 #!/usr/bin/env bash
-# Local-only installer for the juli22292 FeatherPanel fork (AGPL-3.0-or-later).
+# Installer for the juli22292 FeatherPanel fork (AGPL-3.0-or-later).
+#
+#   curl -fsSL https://raw.githubusercontent.com/juli22292/FeatherPanel/main/install.sh | sudo bash
+#   ... | sudo bash -s -- --pruefen      only look, change nothing
+#
+# It installs the panel, or moves an existing official FeatherPanel to this version.
+# This file only prepares the machine; deploy/fork-updater/installer.py does the work.
 set -euo pipefail
 
 repository='juli22292/FeatherPanel'
-install_dir="${FEATHERPANEL_INSTALL_DIR:-$HOME/FeatherPanel}"
-secrets_file="${FEATHERPANEL_SECRETS_FILE:-$HOME/.config/featherpanel/installer.env}"
+panel_root='/var/www/featherpanel'
 
-for tool in curl git openssl docker; do
-    if ! command -v "$tool" >/dev/null 2>&1; then
-        printf 'Missing required tool: %s\n' "$tool" >&2
-        exit 1
+stop() {
+    printf '\n%s\n\nEs wurde nichts geändert.\n' "$1" >&2
+    exit 1
+}
+
+confirm() {
+    local answer
+    for answer in "${arguments[@]}"; do
+        [ "$answer" = '--ja' ] && return 0
+    done
+    printf '%s [J/n] ' "$1" >/dev/tty 2>/dev/null || stop 'Der Installer braucht ein Terminal für Rückfragen.'
+    read -r answer </dev/tty || return 1
+    [[ -z "$answer" || "$answer" =~ ^([jJ]|[jJ][aA]|[yY]|[yY][eE][sS])$ ]]
+}
+
+install_packages() {
+    command -v apt-get >/dev/null || stop "Es fehlen Programme: $*. Installiere sie und starte den Installer noch einmal."
+    confirm "Es fehlen Programme ($*). Jetzt installieren?" || stop "Ohne diese Programme geht es nicht: $*"
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" >/dev/null
+}
+
+prepare_docker() {
+    if ! command -v docker >/dev/null; then
+        if [ -d "$panel_root" ] && [ -n "$(ls -A "$panel_root")" ]; then
+            stop "Unter $panel_root liegt schon ein FeatherPanel ohne Docker. Das kann der Installer nicht umstellen."
+        fi
+        case " ${arguments[*]} " in *' --pruefen '*) stop 'Docker ist nicht installiert. Bei einer Neuinstallation richtet der Installer es ein.' ;; esac
+        confirm 'Docker fehlt. Jetzt mit dem offiziellen Docker-Skript installieren?' || stop 'Ohne Docker geht es nicht.'
+        curl -fsSL https://get.docker.com -o "$work/get-docker.sh"
+        sh "$work/get-docker.sh"
+        systemctl enable --now docker
     fi
-done
-docker compose version >/dev/null
-docker info >/dev/null
+    docker info >/dev/null 2>&1 || stop 'Docker läuft nicht. Starte es mit: systemctl start docker'
+    docker compose version >/dev/null 2>&1 || stop 'Es fehlt "docker compose" (Version 2). Installiere das Paket docker-compose-plugin.'
+}
 
-if [ -e "$install_dir" ]; then
-    printf 'Installation directory already exists: %s\nNothing was overwritten.\n' "$install_dir" >&2
-    exit 1
-fi
+main() {
+    arguments=("$@")
+    [ "$(uname -s)" = 'Linux' ] || stop 'Der Installer läuft nur auf Linux.'
+    [ "$(id -u)" -eq 0 ] || stop 'Bitte mit sudo oder als root starten.'
+    [ -d /run/systemd/system ] || stop 'Der Installer braucht ein System mit systemd.'
 
-if ! release_json="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
-    "https://api.github.com/repos/$repository/releases/latest")"; then
-    printf 'No stable release could be retrieved from %s yet.\n' "$repository" >&2
-    exit 1
-fi
-tag="$(printf '%s\n' "$release_json" \
-    | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
-if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-    printf 'No stable versioned release is available in %s yet.\n' "$repository" >&2
-    exit 1
-fi
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
 
-git clone --depth 1 --branch "$tag" "https://github.com/$repository.git" "$install_dir"
+    local missing=() tool
+    for tool in curl python3 openssl; do
+        command -v "$tool" >/dev/null || missing+=("$tool")
+    done
+    command -v pgrep >/dev/null || missing+=(procps)
+    command -v flock >/dev/null || missing+=(util-linux)
+    [ "${#missing[@]}" -eq 0 ] || install_packages "${missing[@]}"
+    python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || stop 'Python 3.9 oder neuer wird gebraucht (Debian 11, Ubuntu 22.04 oder neuer).'
+    prepare_docker
 
-if [ ! -e "$secrets_file" ]; then
-    umask 077
-    mkdir -p "$(dirname "$secrets_file")"
-    cat > "$secrets_file" <<EOF
-FEATHERPANEL_IMAGE_TAG=$tag
-FEATHERPANEL_BIND_ADDRESS=127.0.0.1
-FEATHERPANEL_PANEL_PORT=4831
-MARIADB_DATABASE=featherpanel
-MARIADB_USER=featherpanel
-MARIADB_ROOT_PASSWORD=$(openssl rand -hex 24)
-MARIADB_PASSWORD=$(openssl rand -hex 24)
-REDIS_PASSWORD=$(openssl rand -hex 24)
-EOF
-    chmod 600 "$secrets_file"
-fi
+    local tag file options=()
+    if [ -n "${FEATHERPANEL_INSTALLER_SOURCE:-}" ]; then
+        # For tests: a checkout of this repository whose images are already loaded.
+        tag="$(sed -n "s/^define('APP_VERSION', '\(v[0-9.]*\)');.*/\1/p" "$FEATHERPANEL_INSTALLER_SOURCE/backend/boot/constants.php")"
+        cp "$FEATHERPANEL_INSTALLER_SOURCE"/deploy/fork-updater/{installer.py,updater.py,install.sh} \
+            "$FEATHERPANEL_INSTALLER_SOURCE/docker-compose.yml" "$work/"
+        options=(--skip-pull)
+    else
+        # GitHub redirects "latest" to the newest stable release.
+        tag="$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "https://github.com/$repository/releases/latest")" \
+            || stop 'GitHub ist nicht erreichbar. Prüfe die Internetverbindung des Servers.'
+        tag="${tag##*/}"
+        [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || stop 'Es wurde keine veröffentlichte Version gefunden.'
+        for file in deploy/fork-updater/installer.py deploy/fork-updater/updater.py deploy/fork-updater/install.sh docker-compose.yml; do
+            curl -fsSL --retry 3 -o "$work/${file##*/}" "https://raw.githubusercontent.com/$repository/$tag/$file" \
+                || stop "Die Datei $file von $tag konnte nicht geladen werden. Versuche es später noch einmal."
+        done
+    fi
 
-docker compose --project-name featherpanel --env-file "$secrets_file" \
-    -f "$install_dir/docker-compose.yml" up -d
+    PYTHONDONTWRITEBYTECODE=1 python3 "$work/installer.py" --tag "$tag" "${options[@]}" "$@"
+}
 
-printf '\nFeatherPanel %s is starting at http://localhost:4831\n' "$tag"
-printf 'Your local configuration is stored at %s\n' "$secrets_file"
+# The whole file has to arrive before anything runs, so that a broken download does nothing.
+main "$@"

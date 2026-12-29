@@ -1,4 +1,14 @@
 {
+  "1.6.2.4": {
+    "version": "1.6.2.4",
+    "published_at": "2026-12-29",
+    "channel": "stable",
+    "notes": {
+      "en": "- One installer for everything: `install.sh` finds out by itself what is on the server. Without a panel it installs this version. An official FeatherPanel is checked, backed up completely and moved to this version, with all accounts, servers, nodes and settings and under the same address. If this version is already there, it only sets up or renews the host updater.\n- If a move fails or the server restarts in the middle of it, the previous panel comes back on its own. A lost SSH connection does not interrupt it. Installations with own changes that would get lost are refused before anything is changed.\n- `--pruefen` only checks and changes nothing.\n- The host updater and its backups now also work on servers with Python older than 3.11, such as Ubuntu 22.04 and Debian 11. Renew it once on these servers, see docs/updates.md.",
+      "de": "- Ein Installer für alles: `install.sh` erkennt selbst, was auf dem Server ist. Ohne Panel installiert er diese Version neu. Ein offizielles FeatherPanel prüft er, sichert es vollständig und stellt es um, mit allen Benutzern, Servern, Nodes und Einstellungen und unter derselben Adresse. Ist diese Version schon da, richtet er nur den Host-Updater ein oder erneuert ihn.\n- Schlägt ein Umstieg fehl oder startet der Server mittendrin neu, kommt das bisherige Panel von selbst zurück. Eine abgebrochene SSH-Verbindung stört nicht. Installationen mit eigenen Anpassungen, die verloren gingen, lehnt der Installer ab, bevor er etwas ändert.\n- Mit `--pruefen` wird nur geprüft und nichts geändert.\n- Der Host-Updater und seine Sicherungen laufen jetzt auch auf Servern mit Python vor 3.11, zum Beispiel Ubuntu 22.04 und Debian 11. Erneuere ihn dort einmal, siehe docs/updates.md."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.6.2.4"
+  },
   "1.6.2.3": {
     "version": "1.6.2.3",
     "published_at": "2026-12-29",

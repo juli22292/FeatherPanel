@@ -118,7 +118,8 @@ services:
       timeout: 20s
       retries: 10
     ports:
-      - "${FEATHERPANEL_BIND_ADDRESS:-127.0.0.1}:${FEATHERPANEL_PANEL_PORT:-4831}:80"
+      # Unset: this machine only. Empty: every IPv4 and IPv6 address, like the official FeatherPanel.
+      - "${FEATHERPANEL_BIND_ADDRESS-127.0.0.1}:${FEATHERPANEL_PANEL_PORT:-4831}:80"
     networks:
       - featherpanel_network
 

@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 REPOSITORY = "juli22292/FeatherPanel"
@@ -376,7 +376,11 @@ class Updater:
     @staticmethod
     def file_digest(path: Path) -> str:
         with path.open("rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest()
+            # hashlib.file_digest needs Python 3.11, which Debian 11 and Ubuntu 22.04 do not have.
+            checksum = hashlib.sha256()
+            while chunk := stream.read(1024 * 1024):
+                checksum.update(chunk)
+            return checksum.hexdigest()
 
     @staticmethod
     def write_json(path: Path, document) -> None:
@@ -398,7 +402,10 @@ class Updater:
         entries = self.records() if history is None else history
         if entries and entries[0]["action"] == "official" and entries[0]["result"] == "success":
             return None
-        source = next((item for item in entries if item["action"] == "update" and item.get("backup")), None)
+        # Backups from before a move from the official FeatherPanel belong to an earlier installation.
+        moved = next((index for index, item in enumerate(entries)
+                      if item["action"] == "adopt" and item["result"] == "success"), len(entries))
+        source = next((item for item in entries[:moved] if item["action"] == "update" and item.get("backup")), None)
         if source is None or source["result"] not in ("success", "failed"):
             return None
         if not (self.backup_root / source["backup"] / "manifest.json").is_file():
@@ -466,6 +473,27 @@ class Updater:
         return filtered.replace(uid=member.uid, gid=member.gid, uname=None, gname=None,
                                 mode=member.mode & 0o0777)
 
+    def extract_volume(self, archive: tarfile.TarFile, target: Path) -> None:
+        if hasattr(tarfile, "data_filter"):
+            archive.extractall(target, filter=self.restore_tar_filter)
+            return
+        # Python without extraction filters (Debian 11): the same rules by hand.
+        members, links = archive.getmembers(), set()
+        for member in members:
+            path = PurePosixPath(member.name)
+            names = [path, *path.parents]
+            if member.islnk():
+                source = PurePosixPath(member.linkname)
+                names += [source, *source.parents]
+            if (not (member.isfile() or member.isdir() or member.issym() or member.islnk())
+                    or any(name.is_absolute() or ".." in name.parts or name in links for name in names)):
+                raise RuntimeError(f"The backup contains an unsafe entry: {member.name}")
+            if member.issym():
+                links.add(path)
+            member.mode &= 0o777
+            member.uname = member.gname = ""
+        archive.extractall(target, members=members)
+
     def restore(self, source_id: str) -> None:
         self.backup_root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (self.backup_root / "update.lock").open("w") as lock:
@@ -494,7 +522,7 @@ class Updater:
                     staged[name] = work
                     (work / "new").mkdir()
                     with tarfile.open(snapshot / f"{name}.tar.gz", "r:gz") as archive:
-                        archive.extractall(work / "new", filter=self.restore_tar_filter)
+                        self.extract_volume(archive, work / "new")
 
                 paused = self.running_writers()
                 if paused:
@@ -720,9 +748,12 @@ class Updater:
             lines.append(line)
         # The official file publishes the port on every address. Compose accepts "address:port" in the
         # same variable, so a panel behind a local reverse proxy does not become public by the move.
-        address = values.get("FEATHERPANEL_BIND_ADDRESS") or "127.0.0.1"
+        # Since v1.6.2.4 an empty address means every address; older Compose files read it as 127.0.0.1.
+        address = values.get("FEATHERPANEL_BIND_ADDRESS", "127.0.0.1")
+        if not address and "${FEATHERPANEL_BIND_ADDRESS:-" in self.compose_file.read_text():
+            address = "127.0.0.1"
         port = values.get("FEATHERPANEL_PANEL_PORT") or "4831"
-        lines.append(f"FEATHERPANEL_PANEL_PORT={port}" if address == "0.0.0.0" else f"FEATHERPANEL_PANEL_PORT={address}:{port}")
+        lines.append(f"FEATHERPANEL_PANEL_PORT={port}" if address in ("", "0.0.0.0") else f"FEATHERPANEL_PANEL_PORT={address}:{port}")
         return "\n".join(lines) + "\n"
 
     def check_official_compose(self, content: bytes) -> None:
@@ -938,6 +969,12 @@ class Updater:
         others = [service for service in self.running_writers() if service not in SERVICES]
         if others:
             run(self.compose() + ["stop", *others])
+        self.restore_data(directory)
+        self.set_image_tag(entry["from"])
+        self.restart_services(entry["from"], entry.get("services", []))
+
+    def restore_data(self, directory: Path) -> None:
+        """Replace volumes and database by a backup. The caller has stopped everything that writes to them."""
         manifest = json.loads((directory / "manifest.json").read_text())
         mounts = self.volume_mounts()
         for filename, digest in manifest["files"].items():
@@ -950,13 +987,11 @@ class Updater:
             work = Path(tempfile.mkdtemp(prefix=".fp-return-", dir=mount.parent))
             (work / "new").mkdir()
             with tarfile.open(directory / filename, "r:gz") as archive:
-                archive.extractall(work / "new", filter=self.restore_tar_filter)
+                self.extract_volume(archive, work / "new")
             mount.rename(work / "old")
             (work / "new").rename(mount)
             shutil.rmtree(work)
         self.import_database(directory / "database.sql")
-        self.set_image_tag(entry["from"])
-        self.restart_services(entry["from"], entry.get("services", []))
 
     def return_to_fork(self) -> None:
         """Undo the last successful move. Everything changed in the official panel since then is lost."""

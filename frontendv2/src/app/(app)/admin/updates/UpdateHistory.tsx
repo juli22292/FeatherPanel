@@ -26,7 +26,7 @@ import { getApiErrorMessage } from '@/lib/api-errors';
 
 interface UpdateEntry {
     id: string;
-    action: 'update' | 'restore' | 'official' | 'return';
+    action: 'update' | 'restore' | 'official' | 'return' | 'adopt';
     from: string;
     to: string;
     result: 'running' | 'success' | 'failed' | 'broken';
@@ -83,6 +83,7 @@ export function UpdateHistory() {
         restore: t('serverpanel_update_history.restore'),
         official: t('serverpanel_update_history.official'),
         return: t('serverpanel_update_history.return'),
+        adopt: t('serverpanel_update_history.adopt'),
     };
     const resultLabels = {
         running: t('serverpanel_update_history.running'),

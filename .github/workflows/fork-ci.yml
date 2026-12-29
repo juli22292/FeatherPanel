@@ -103,7 +103,10 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
       - run: bash -n install.sh installer/install.bash installer/source/init/panel.bash deploy/fork-updater/install.sh
+      - run: shellcheck -S warning install.sh deploy/fork-updater/install.sh
       - run: python3 -m unittest discover -s deploy/fork-updater -p 'test_*.py' -v
+      # The oldest Python the host updater supports.
+      - run: docker run --rm -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 python:3.9-slim python -m unittest discover -s deploy/fork-updater -p 'test_*.py'
       - run: python3 -m unittest discover -s deploy/signing -p 'test_*.py' -v
       - run: python3 -m unittest discover -s deploy/reverse-proxy-edge -p 'test_*.py' -v
 
@@ -126,5 +129,32 @@ jobs:
         if: failure()
         run: |
           sudo journalctl --no-pager -n 200 -u featherpanel-fork-updater.service -u featherpanel-docker-updater.service || true
+          docker ps -a
+          for name in $(docker ps -a --format '{{.Names}}'); do echo "== $name"; docker logs --tail 60 "$name" 2>&1; done
+
+  # Runs install.sh against real official releases: refusals, failed and interrupted moves, the move itself,
+  # the emergency switch back and a new installation.
+  installer-e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ['move v1.6.0 --round-trip', 'move v1.5.0 --quick', 'new --without-docker']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Build the images of this commit
+        run: |
+          tag="$(sed -n "s/^define('APP_VERSION', '\(v[0-9.]*\)');.*/\1/p" backend/boot/constants.php)"
+          for pair in backend:backend frontendv2:frontendv2 mcp:mcp async-runner:runner; do
+            docker build --quiet --tag "ghcr.io/juli22292/featherpanel-${pair%%:*}:${tag:?}" "./${pair##*:}"
+          done
+      - run: sudo python3 deploy/fork-updater/installer_check.py ${{ matrix.scenario }}
+      - name: Show the state after a failure
+        if: failure()
+        run: |
+          sudo cat /var/www/featherpanel/fork-update-backups/installer.log || true
+          sudo journalctl --no-pager -n 100 -u featherpanel-fork-updater.service -u featherpanel-fork-installer.service || true
           docker ps -a
           for name in $(docker ps -a --format '{{.Names}}'); do echo "== $name"; docker logs --tail 60 "$name" 2>&1; done
