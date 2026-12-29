@@ -56,7 +56,7 @@ Ist noch kein Host-Updater eingerichtet, richtet ihn der Befehl aus „Ein beste
 
 ### Umstellen
 
-Im Panel unter **System → Aktivierung → Auf das offizielle FeatherPanel umstellen**. Ist das Panel selbst nicht mehr erreichbar, geht es auch auf dem Server:
+Im Panel unter **ServerPanel System → Aktivierung → Auf das offizielle FeatherPanel umstellen**. Ist das Panel selbst nicht mehr erreichbar, geht es auch auf dem Server:
 
 ```bash
 sudo python3 /etc/featherpanel/fork-updater/updater.py --config /etc/featherpanel/fork-updater/config.json --switch-to-official

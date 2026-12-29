@@ -229,6 +229,9 @@ def compare_with_official() -> None:
 
 def official_host() -> None:
     wait(lambda: active(OFFICIAL_SERVICE) and not active(FORK_SERVICE), "the official updater replaced the fork's updater", 60)
+    # The fork's updater was stopped above, so this can be true before the delayed hand-over restarts the official one.
+    wait(lambda: not sh("systemctl", "list-units", "--all", "--plain", "--no-legend", "run-*.timer", "run-*.service"),
+         "the hand-over is complete", 90)
     environment, compose = (ROOT / ".env").read_text(), (ROOT / "docker-compose.yml").read_text()
     expect("juli22292" not in environment + compose, "Compose file and settings no longer refer to the fork")
     expect(sh("docker", "port", "featherpanel_frontendv2") == PORT, "the panel is still published on 127.0.0.1 only")
