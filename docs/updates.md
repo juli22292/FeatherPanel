@@ -31,9 +31,10 @@ Ein bereits eingerichteter Fork-Updater, der Docker-Archive von GitHub laden kan
 Führe den folgenden Befehl auf dem Linux-System mit der Panel-Compose-Installation aus. Er setzt ein bereits eingerichtetes Fork-Update voraus und übernimmt dessen Konfigurationsdatei und Token.
 
 ```bash
-sudo install -m 700 deploy/fork-updater/updater.py /etc/featherpanel/fork-updater/updater.py
-sudo systemctl restart featherpanel-fork-updater.service
+sudo bash deploy/fork-updater/install.sh --renew
 ```
+
+Der Befehl wartet, falls gerade ein Update läuft. Starte `featherpanel-fork-updater.service` bei älteren Versionen des Updaters nie während eines Updates neu: Das bricht das Update ab, und die Panel-Container bleiben gestoppt.
 
 Der Verlauf erfasst Updates, die der neue Host-Dienst ausführt, einschließlich der angewendeten Datenbankmigrationen. Die Wiederherstellung verwendet den Datenbankdump und die lokalen Projektvolumes des letzten geeigneten Updates. Sie setzt voraus, dass dessen vier frühere Images noch lokal vorhanden sind und Datenbank und Volume-Zuordnung übereinstimmen. Ältere Sicherungen ohne Manifest bleiben für eine manuelle Wiederherstellung verfügbar.
 
@@ -48,8 +49,7 @@ Ab 1.6.2.2 kann ein Panel dieser Version auf das öffentliche FeatherPanel umges
 Der Host-Updater aktualisiert sich nicht zusammen mit dem Panel. Auf dem Linux-System mit der Panel-Installation, im Quellcode von 1.6.2.2 oder neuer:
 
 ```bash
-sudo install -m 700 deploy/fork-updater/updater.py /etc/featherpanel/fork-updater/updater.py
-sudo systemctl restart featherpanel-fork-updater.service
+sudo bash deploy/fork-updater/install.sh --renew
 ```
 
 Ist noch kein Host-Updater eingerichtet, richtet ihn der Befehl aus „Ein bestehendes Panel aktualisieren“ ein.

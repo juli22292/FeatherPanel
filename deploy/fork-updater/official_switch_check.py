@@ -143,6 +143,20 @@ def seed() -> None:
     expect(setting("app_support_url") == MARKER, "the test data is in place")
 
 
+def interrupted_update(tag: str) -> None:
+    """The state a server is in when its updater was killed while it backed up the panel."""
+    before = data()
+    record = {"id": "0" * 32, "action": "update", "from": tag, "to": "v999.0.0", "result": "running",
+              "started_at": "2026-12-29T15:24:00+00:00", "finished_at": None, "migrations": []}
+    (ROOT / "fork-update-backups").mkdir(mode=0o700, exist_ok=True)
+    (ROOT / "fork-update-backups/history.json").write_text(json.dumps([record]))
+    sh("docker", "stop", *(f"featherpanel_{name}" for name in ("async_runner", "mcp", "frontendv2", "backend", "redis")))
+    print(sh("bash", str(HERE / "install.sh"), "--renew"), flush=True)
+    wait(lambda: healthy() and latest_record()["finished_at"], "renewing the updater brings the stopped panel back")
+    expect(latest_record()["result"] == "failed" and image().endswith(f":{tag}"), "the interrupted update is recorded as failed")
+    expect(data() == before, "no data was lost")
+
+
 def failed_move(tag: str) -> None:
     before = data()
     files = [(ROOT / name).read_bytes() for name in ("docker-compose.yml", "panel.env")]
@@ -175,9 +189,16 @@ def move() -> None:
     previous = latest_record()["id"]
     expect(updater_call("/official", {"confirm": "yes"})[0] == 400, "an unconfirmed move is refused")
     expect(updater_call("/official", {"confirm": "official"})[0] == 202, "the move starts through the updater service")
+    wait(lambda: latest_record()["id"] != previous, "the move is recorded", 60)
+    # Neither renewing nor stopping the updater may interrupt a running operation.
+    renewal = subprocess.Popen(["bash", str(HERE / "install.sh"), "--renew"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(3)
+    sh("systemctl", "stop", "--no-block", FORK_SERVICE)
     wait(lambda: latest_record()["id"] != previous and latest_record()["finished_at"], "the move ends", 900)
     entry = latest_record()
     print(f"  {entry}", flush=True)
+    output = renewal.communicate(timeout=60)[0]
+    expect("An update is running" in output and renewal.returncode, f"the renewal waited and then left the moved panel alone ({output.strip()})")
     expect(entry["result"] == "success", "the move succeeded")
     expect(entry["warnings"] == [], "the official updater was set up without a warning")
     expect(all(image(name) == f"ghcr.io/mythicalltd/featherpanel-{name.replace('_', '-')}:latest"
@@ -240,6 +261,8 @@ def main() -> None:
     seed()
     print(sh("bash", str(HERE / "install.sh"), str(ROOT / "docker-compose.yml"), str(ROOT / "panel.env")), flush=True)
     before = data()
+    print("Interrupted update", flush=True)
+    interrupted_update(tag)
     print("Failed move", flush=True)
     failed_move(tag)
     print("Move to the official release", flush=True)

@@ -294,6 +294,52 @@ class ForkUpdaterTests(unittest.TestCase):
         self.assertEqual(self.instance.env_file.stat().st_mode & 0o777, 0o600)
 
 
+class InterruptedOperationTests(unittest.TestCase):
+    setUp = ForkUpdaterTests.setUp
+
+    def recover(self, tag, **fields):
+        self.instance.backup_root.mkdir()
+        self.instance.set_image_tag(tag)
+        entry = self.instance.new_record("update", "v1.0.0", "v1.0.1") | fields
+        self.instance.store_record(entry)
+        with patch.object(updater, "run", return_value="mysql\nredis\nbackend") as run, \
+                patch.object(self.instance, "restart_services") as restart, \
+                patch.object(self.instance, "return_files_and_data") as undo:
+            try:
+                self.instance.recover()
+            except RuntimeError:
+                pass
+        return self.instance.records()[0], run.call_args_list, restart, undo
+
+    def test_update_stopped_before_the_new_version_starts_the_old_containers(self):
+        entry, runs, restart, _ = self.recover("v1.0.0")
+        self.assertEqual(entry["result"], "failed")
+        self.assertIsNotNone(entry["finished_at"])
+        self.assertEqual(runs[-1].args[0][-3:], ["start", "redis", "backend"])
+        restart.assert_not_called()
+
+    def test_update_stopped_after_the_backup_is_finished(self):
+        entry, _, restart, _ = self.recover("v1.0.1", services=["redis", "backend"])
+        restart.assert_called_once_with("v1.0.1", ["redis", "backend"])
+        self.assertEqual(entry["result"], "success")
+        self.assertNotIn("error", entry)
+
+    def test_interrupted_move_goes_back_only_after_the_reset_began(self):
+        _, _, _, undo = self.recover("v1.0.0", action="official", step="reset", backup="b", files=[])
+        undo.assert_called_once()
+
+    def test_interrupted_restore_that_replaced_data_is_left_alone(self):
+        entry, runs, restart, undo = self.recover("v1.0.0", action="restore", backup="b", services=["backend"])
+        self.assertIn("already replaced data", entry["error"])
+        self.assertEqual(runs, [])
+        restart.assert_not_called()
+        undo.assert_not_called()
+
+    def test_finished_operations_are_not_touched(self):
+        entry, runs, _, _ = self.recover("v1.0.1", result="success")
+        self.assertEqual((entry["result"], runs), ("success", []))
+
+
 class OfficialMoveTests(unittest.TestCase):
     """Parts of the move to the official release; official_switch_check.py runs the whole move on a real panel."""
 

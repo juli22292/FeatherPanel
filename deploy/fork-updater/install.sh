@@ -2,8 +2,16 @@
 # Install the host-only updater used by this fork's Docker releases.
 set -euo pipefail
 
+if [ "${1:-}" = '--renew' ] && [ "$#" -eq 1 ]; then
+    # Take the paths from the updater that is already installed.
+    config='/etc/featherpanel/fork-updater/config.json'
+    [ -r "$config" ] || { echo "No installed fork updater found (run as root)." >&2; exit 1; }
+    setting() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$config" "$1"; }
+    set -- "$(setting compose_file)" "$(setting env_file)" "$(setting project)"
+fi
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
     echo "Usage: sudo bash install.sh <fork docker-compose.yml> <panel env file> [compose project]" >&2
+    echo "       sudo bash install.sh --renew" >&2
     exit 2
 fi
 if [ "$(id -u)" -ne 0 ]; then
@@ -20,9 +28,19 @@ if [ "$project" != 'featherpanel' ]; then
     echo "This updater requires the featherpanel Compose project" >&2
     exit 1
 fi
-for tool in docker python3 openssl systemctl realpath; do
+for tool in docker python3 openssl systemctl realpath flock; do
     command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
+# Replacing the updater restarts it. Never do that during an update: the panel would stay offline.
+# The checks below come after the wait, because a move to the official release changes their result.
+backup_root="$(dirname "$env_file")/fork-update-backups"
+install -d -m 700 "$backup_root"
+exec 9>>"$backup_root/update.lock"
+if ! flock -n 9; then
+    echo "An update is running. Waiting until it has finished..."
+    flock 9
+fi
+
 if systemctl is-active --quiet featherpanel-docker-updater.service; then
     echo "The upstream Docker updater is active. Stop and review it before installing this fork updater." >&2
     exit 1
@@ -83,6 +101,8 @@ Type=simple
 ExecStart=/usr/bin/python3 /etc/featherpanel/fork-updater/updater.py --config /etc/featherpanel/fork-updater/config.json
 Restart=on-failure
 RestartSec=3
+KillMode=mixed
+TimeoutStopSec=30min
 NoNewPrivileges=true
 
 [Install]

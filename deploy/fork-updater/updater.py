@@ -24,6 +24,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import tarfile
 import tempfile
@@ -546,6 +547,10 @@ class Updater:
         for service in SERVICES:
             run(["docker", "image", "inspect", f"ghcr.io/juli22292/featherpanel-{service}:{tag}"])
 
+    def image_tag(self) -> str | None:
+        return next((line.partition("=")[2].strip() for line in self.env_file.read_text().splitlines()
+                     if line.startswith("FEATHERPANEL_IMAGE_TAG=")), None)
+
     def set_image_tag(self, tag: str) -> None:
         original = self.env_file.read_text()
         lines = original.splitlines()
@@ -609,6 +614,8 @@ class Updater:
                     except Exception as asset_error:
                         raise RuntimeError(f"Docker pull failed ({pull_error}); GitHub image archives unavailable: {asset_error}") from asset_error
                 paused = self.running_writers()
+                entry["services"] = paused
+                self.store_record(entry)
                 if paused:
                     run(self.compose() + ["stop", *paused])
                 before = self.migrations()
@@ -626,6 +633,41 @@ class Updater:
                 entry["result"] = "failed"
                 if paused and not changed_tag:
                     run(self.compose() + ["start", *paused])
+                raise
+            finally:
+                entry["finished_at"] = datetime.now(timezone.utc).isoformat()
+                self.store_record(entry)
+
+    def recover(self) -> None:
+        """Bring the panel back when the updater or the machine stopped in the middle of an operation."""
+        if not (self.backup_root / "history.json").is_file():
+            return
+        with (self.backup_root / "update.lock").open("w") as lock:
+            # Waits for a move started on the command line and for the installer that restarted this service.
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            entry = next(iter(self.records()), None)
+            if entry is None or entry["result"] != "running":
+                return
+            services = entry.get("services") or [
+                service for service in run(self.compose() + ["ps", "--all", "--services"]).splitlines() if service != "mysql"]
+            entry["result"] = "failed"
+            entry["error"] = "The updater was stopped during this operation"
+            try:
+                if entry["action"] == "update" and self.image_tag() == entry["to"]:
+                    # The tag only changes after the backup is complete, so the update can be finished.
+                    self.restart_services(entry["to"], services)
+                    entry["result"], entry["migrations"] = "success", None
+                    del entry["error"]
+                elif entry["action"] == "official" and entry.get("step") in ("reset", "start"):
+                    self.return_files_and_data(entry)
+                elif entry["action"] in ("update", "official") or not entry.get("backup"):
+                    # Neither the database nor the installed version has changed yet.
+                    run(self.compose() + ["start", *services])
+                else:
+                    raise RuntimeError(f"the interrupted {entry['action']} already replaced data, see docs/updates.md")
+                self.last_result = f"Recovered from an interrupted {entry['action']}: {entry['result']}"
+            except Exception as error:
+                entry["error"] = f"The updater was stopped during this operation. The way back failed: {error}"[-500:]
                 raise
             finally:
                 entry["finished_at"] = datetime.now(timezone.utc).isoformat()
@@ -938,13 +980,15 @@ class Updater:
             print(f"Returned to {source['from']}", flush=True)
             self.hand_over(FORK_UPDATER, OFFICIAL_UPDATER)
 
-    def start(self, restore_id: str | None = None, official: bool = False) -> bool:
+    def start(self, restore_id: str | None = None, official: bool = False, recover: bool = False) -> bool:
         if not self.busy.acquire(blocking=False):
             return False
 
         def worker() -> None:
             try:
-                if official:
+                if recover:
+                    self.recover()
+                elif official:
                     self.switch_to_official()
                 elif restore_id is None:
                     self.update()
@@ -1058,7 +1102,11 @@ def main() -> None:
             raise SystemExit(f"Failed: {error}") from error
         return
     Handler.updater = updater
-    ThreadingHTTPServer((updater.bind_host, updater.port), Handler).serve_forever()
+    server = ThreadingHTTPServer((updater.bind_host, updater.port), Handler)
+    # Stopping only ends the server: Python waits for the running operation before it exits.
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+    updater.start(recover=True)
+    server.serve_forever()
 
 
 if __name__ == "__main__":
