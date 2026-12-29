@@ -54,6 +54,12 @@ sudo bash deploy/fork-updater/install.sh --renew
 
 Ist noch kein Host-Updater eingerichtet, richtet ihn der Befehl aus „Ein bestehendes Panel aktualisieren“ ein.
 
+Ohne Quellcode auf dem Server geht es ab 1.6.2.3 auch so (Version anpassen):
+
+```bash
+cd "$(mktemp -d)" && curl -fsSL --fail-early -O "https://raw.githubusercontent.com/juli22292/FeatherPanel/v1.6.2.3/deploy/fork-updater/{install.sh,updater.py}" && sudo bash install.sh --renew
+```
+
 ### Umstellen
 
 Im Panel unter **ServerPanel System → Aktivierung → Auf das offizielle FeatherPanel umstellen**. Ist das Panel selbst nicht mehr erreichbar, geht es auch auf dem Server:
