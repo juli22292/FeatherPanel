@@ -1902,6 +1902,7 @@
             "LICENSE_ACTIVATION_UNREACHABLE": "Your provider's panel could not confirm the key right now. Please try again in a few minutes.",
             "LICENSE_KEY_INVALID": "This activation key is not valid.",
             "LICENSE_REQUIRED": "This panel has not been activated.",
+            "LICENSE_KEY_NOT_REVOKED": "Revoke the key first.",
             "LICENSE_KEY_OTHER_INSTALLATION": "This key was issued for another installation.",
             "LICENSE_KEY_EXPIRED": "This activation key has expired.",
             "LICENSE_KEY_REVOKED": "This activation key was revoked.",

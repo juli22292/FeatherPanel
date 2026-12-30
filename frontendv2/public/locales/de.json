@@ -178,6 +178,7 @@
             "LICENSE_ACTIVATION_UNREACHABLE": "Das Panel deines Anbieters konnte den Schlüssel gerade nicht bestätigen. Bitte versuche es in ein paar Minuten erneut.",
             "LICENSE_KEY_INVALID": "Dieser Aktivierungsschlüssel ist nicht gültig.",
             "LICENSE_REQUIRED": "Dieses Panel wurde nicht aktiviert.",
+            "LICENSE_KEY_NOT_REVOKED": "Sperre den Schlüssel zuerst.",
             "LICENSE_KEY_OTHER_INSTALLATION": "Dieser Schlüssel wurde für eine andere Installation ausgestellt.",
             "LICENSE_KEY_EXPIRED": "Dieser Aktivierungsschlüssel ist abgelaufen.",
             "LICENSE_KEY_REVOKED": "Dieser Aktivierungsschlüssel wurde gesperrt.",
