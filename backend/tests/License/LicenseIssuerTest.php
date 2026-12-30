@@ -78,12 +78,12 @@ class LicenseIssuerTest extends TestCase
         $result = LicenseIssuer::issue('fp-1234-5678-9abc-def0', 'Kunde GmbH', 30);
         $this->assertNotNull($result);
 
-        $check = PanelLicense::inspect($result['key'], 'FP-1234-5678-9ABC-DEF0');
+        $check = PanelLicense::inspect((string) LicenseIssuer::redeem($result['key'], 'FP-1234-5678-9ABC-DEF0')['license'], 'FP-1234-5678-9ABC-DEF0');
         $this->assertTrue($check['valid']);
         $this->assertSame('Kunde GmbH', $check['label']);
         $this->assertSame($result['entry']['kid'], $check['key_id']);
         $this->assertEqualsWithDelta(time() + 30 * 86400, $check['expires_at'], 5);
-        $this->assertSame('other_installation', PanelLicense::inspect($result['key'], 'FP-0000-0000-0000-0000')['reason']);
+        $this->assertSame('other_installation', LicenseIssuer::redeem($result['key'], 'FP-0000-0000-0000-0000')['reason']);
 
         $status = LicenseIssuer::status();
         $this->assertCount(1, $status['issued']);
@@ -104,7 +104,7 @@ class LicenseIssuerTest extends TestCase
         $this->assertFalse($revoked['published']);
         $this->assertNotNull(LicenseIssuer::issued()[0]['revoked_at']);
         $this->assertContains($kid, PanelLicense::revokedKeyIds());
-        $this->assertSame('revoked', PanelLicense::inspect($result['key'], 'FP-1234-5678-9ABC-DEF0')['reason']);
+        $this->assertSame('revoked', LicenseIssuer::redeem($result['key'], 'FP-1234-5678-9ABC-DEF0')['reason']);
     }
 
     public function testGithubTokenValidation(): void

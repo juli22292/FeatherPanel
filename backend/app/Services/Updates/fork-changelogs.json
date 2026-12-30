@@ -1,4 +1,14 @@
 {
+  "1.6.2.6": {
+    "version": "1.6.2.6",
+    "published_at": "2026-12-30",
+    "channel": "stable",
+    "notes": {
+      "en": "- Activation keys are now 32 characters long and start with `sp_a_`. The installation ID (`FP-…`) stays as it is. Panels that are already activated keep working, nothing has to be entered again.\n- A key is only accepted when the provider's panel confirms it. Its answer is signed and bound to the request, so no other server can activate a panel. Only entering a key needs the connection; afterwards the panel keeps working when the provider cannot be reached.\n- Long keys (`FP1.…`) that were already sent out can still be entered and are confirmed the same way. The shared key from 1.5.7.7 can no longer be entered.\n- For providers: revoked licenses can be deleted in the Admin Control Center (0.5). They disappear from every list, the key stays revoked. Update your own panel first, customer panels need it to activate. New keys work on panels from version 1.6.2.6.\n- A revoked key now also reaches the customer panel with its hourly report when no GitHub token is stored.",
+      "de": "- Aktivierungsschlüssel sind jetzt 32 Zeichen lang und beginnen mit `sp_a_`. Die Installations-ID (`FP-…`) bleibt, wie sie ist. Bereits aktivierte Panels laufen weiter, dort muss nichts neu eingetragen werden.\n- Ein Schlüssel gilt nur, wenn das Panel des Anbieters ihn bestätigt. Die Antwort ist signiert und an die Anfrage gebunden, kein anderer Server kann ein Panel aktivieren. Die Verbindung braucht es nur beim Eintragen, danach läuft das Panel auch weiter, wenn der Anbieter nicht erreichbar ist.\n- Schon verschickte lange Schlüssel (`FP1.…`) lassen sich weiterhin eintragen und werden genauso bestätigt. Der gemeinsame Schlüssel aus 1.5.7.7 lässt sich nicht mehr eintragen.\n- Für Anbieter: Gesperrte Lizenzen lassen sich im Admin Control Center (0.5) löschen. Sie verschwinden aus allen Listen, der Schlüssel bleibt gesperrt. Aktualisiere zuerst dein eigenes Panel, Kunden-Panels brauchen es zum Aktivieren. Neue Schlüssel funktionieren in Panels ab Version 1.6.2.6.\n- Eine Sperre erreicht das Kunden-Panel jetzt auch ohne hinterlegtes GitHub-Token mit der stündlichen Meldung."
+    },
+    "url": "https://github.com/juli22292/FeatherPanel/releases/tag/v1.6.2.6"
+  },
   "1.6.2.5": {
     "version": "1.6.2.5",
     "published_at": "2026-12-29",

@@ -26,17 +26,19 @@ use App\Config\ConfigInterface;
 /**
  * Activation gate for this ServerPanel fork.
  *
- * Every installation has a random installation ID. The panel operator issues an
- * activation key for that ID on their own PC (deploy/signing/fp-keys.py): the key
- * carries the ID, an optional label and expiry, and an Ed25519 signature. The
- * panel ships only the public key, so it can check a key but never create one.
+ * Every installation has a random installation ID. The provider's panel issues a short
+ * activation key (sp_a_...) for that ID. Entering it asks the provider's panel once
+ * (LicenseActivation), which answers with the signed license stored here: it carries the
+ * ID, an optional label and expiry, and an Ed25519 signature. The panel ships only the
+ * public key, so it can check a license but never create one, and it needs nobody to be
+ * reachable after the activation.
  *
  * A key can be revoked by adding its key ID to revoked.json in this folder. The
  * list ships with every release and is refreshed from GitHub by a cron job, so a
  * revocation reaches running panels without an update.
  *
- * The shared key of 1.5.7.7 stays valid as a "legacy" key so existing panels keep
- * working after the update; adding "legacy" to the revocation list ends it.
+ * The shared key of 1.5.7.7 stays valid as a "legacy" key where it is already stored, but
+ * it can no longer be entered; adding "legacy" to the revocation list ends it.
  */
 final class PanelLicense
 {
@@ -173,12 +175,12 @@ final class PanelLicense
     }
 
     /**
-     * Validate and persist a key. Returns the inspection result; an invalid key
-     * leaves any previously stored key untouched.
+     * Persist a signed license that came from the provider's panel. Returns the inspection
+     * result; an invalid one leaves any previously stored license untouched.
      *
      * @return array<string, mixed>
      */
-    public static function activate(string $key): array
+    public static function store(string $key): array
     {
         $key = trim($key);
         $status = self::inspect($key, self::installationId());
@@ -281,6 +283,14 @@ final class PanelLicense
         $url = is_array($data) && is_string($data['report_url'] ?? null) ? $data['report_url'] : '';
 
         return preg_match('#^https://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$#Di', $url) === 1 ? $url : null;
+    }
+
+    /** Address of the panel that issues the keys: the last one fetched from GitHub, else the one shipped with this release. */
+    public static function providerUrl(): ?string
+    {
+        $url = trim((string) App::getInstance(true)->getConfig()->getSetting(ConfigInterface::PANEL_LICENSE_REPORT_URL, ''));
+
+        return $url !== '' ? $url : self::parseReportUrl((string) @file_get_contents(__DIR__ . '/revoked.json'));
     }
 
     /** Forget the cached validity (tests and after configuration changes). */

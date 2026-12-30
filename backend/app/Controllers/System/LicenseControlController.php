@@ -27,6 +27,7 @@ use App\CloudFlare\CloudFlareRealIP;
 use App\Services\License\PanelLicense;
 use App\Services\License\LicenseIssuer;
 use App\Services\License\LicensePanels;
+use App\Services\License\LicenseActivation;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -49,6 +50,20 @@ final class LicenseControlController
         return ApiResponse::success(['answer' => $answer], 'Report received', 200);
     }
 
+    /** A customer panel exchanges its activation key for the signed license. */
+    public function activate(Request $request): Response
+    {
+        if (!LicenseIssuer::isEnabled()) {
+            return self::notFound();
+        }
+        $result = LicenseActivation::answer(self::body($request));
+        if ($result['answer'] === null) {
+            return ApiResponse::error('The activation key is not valid', array_search($result['reason'], LicenseActivation::REFUSALS, true) ?: 'LICENSE_KEY_INVALID', 422);
+        }
+
+        return ApiResponse::success(['answer' => $result['answer']], 'Activation key confirmed', 200);
+    }
+
     public function state(Request $request): Response
     {
         if (($refusal = self::refuse($request)) !== null) {
@@ -66,7 +81,7 @@ final class LicenseControlController
             'ip_days' => LicensePanels::IP_DAYS,
             'issued' => array_map(
                 static fn (array $entry): array => $entry + ($keys[$entry['kid']] ?? ['key' => null, 'note' => '']),
-                LicenseIssuer::issued(),
+                LicenseIssuer::visible(),
             ),
             'panels' => LicensePanels::all(),
         ], 'License state', 200);
@@ -125,6 +140,19 @@ final class LicenseControlController
         return $result['found']
             ? ApiResponse::success($result, 'Activation key revoked', 200)
             : ApiResponse::error('This key was not issued here', 'LICENSE_KEY_NOT_FOUND', 404);
+    }
+
+    public function delete(Request $request, string $kid): Response
+    {
+        if (($refusal = self::refuse($request)) !== null) {
+            return $refusal;
+        }
+
+        return match (LicenseIssuer::delete($kid)) {
+            true => ApiResponse::success(null, 'Activation key deleted', 200),
+            false => ApiResponse::error('Revoke the key first', 'LICENSE_KEY_NOT_REVOKED', 409),
+            null => ApiResponse::error('This key was not issued here', 'LICENSE_KEY_NOT_FOUND', 404),
+        };
     }
 
     public function sendNotice(Request $request, string $installation): Response

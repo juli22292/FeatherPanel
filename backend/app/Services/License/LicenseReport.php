@@ -46,29 +46,40 @@ final class LicenseReport
         if ($report === null) {
             return true;
         }
-        $handle = curl_init($report['url']);
+        [$code, $answer] = self::post($report['url'], $report['body']);
+        $token = $answer['data']['answer'] ?? null;
+
+        return $code === 200 && is_string($token) && self::accept($token, $report['body']['installation_id'], $report['body']['nonce']);
+    }
+
+    /**
+     * Send JSON to the provider's panel. The status is 0 when there was no usable answer.
+     *
+     * @param array<string, mixed> $body
+     *
+     * @return array{0: int, 1: array<string, mixed>}
+     */
+    public static function post(string $url, array $body): array
+    {
+        $handle = curl_init($url);
         if ($handle === false) {
-            return false;
+            return [0, []];
         }
         curl_setopt_array($handle, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POSTFIELDS => json_encode($report['body']),
+            CURLOPT_POSTFIELDS => json_encode($body),
             CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
             CURLOPT_TIMEOUT => 10,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_USERAGENT => 'ServerPanel-License',
         ]);
-        $body = curl_exec($handle);
+        $response = curl_exec($handle);
         $code = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         curl_close($handle);
-        if (!is_string($body) || $code !== 200 || strlen($body) > self::MAX_ANSWER) {
-            return false;
-        }
-        $answer = json_decode($body, true);
-        $token = is_array($answer) ? ($answer['data']['answer'] ?? null) : null;
+        $answer = is_string($response) && strlen($response) <= self::MAX_ANSWER ? json_decode($response, true) : null;
 
-        return is_string($token) && self::accept($token, $report['body']['installation_id'], $report['body']['nonce']);
+        return is_array($answer) ? [$code, $answer] : [0, []];
     }
 
     /**
@@ -106,7 +117,7 @@ final class LicenseReport
         }
 
         if (is_string($answer['key'] ?? null) && $answer['key'] !== PanelLicense::storedKey()) {
-            PanelLicense::activate($answer['key']);
+            PanelLicense::store($answer['key']);
         }
         $notice = $answer['notice'] ?? null;
         App::getInstance(true)->getConfig()->setSetting(ConfigInterface::PANEL_LICENSE_CONTROL, (string) json_encode([

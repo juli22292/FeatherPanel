@@ -30,6 +30,7 @@ use App\Services\Updates\ForkUpdater;
 use App\Services\License\PanelLicense;
 use App\Services\License\LicenseIssuer;
 use App\Services\License\LicenseReport;
+use App\Services\License\LicenseActivation;
 use App\Services\Updates\OfficialReset;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -49,15 +50,12 @@ final class LicenseController
             return ApiResponse::error('An activation key is required', 'LICENSE_KEY_REQUIRED', 400);
         }
 
-        $result = PanelLicense::activate($key);
+        $result = LicenseActivation::activate($key);
+        if ($result['reason'] === 'unreachable') {
+            return ApiResponse::error('The panel of the provider did not confirm the key', 'LICENSE_ACTIVATION_UNREACHABLE', 503);
+        }
         if (!$result['valid']) {
-            $codes = [
-                'other_installation' => 'LICENSE_KEY_OTHER_INSTALLATION',
-                'expired' => 'LICENSE_KEY_EXPIRED',
-                'revoked' => 'LICENSE_KEY_REVOKED',
-            ];
-
-            return ApiResponse::error('The activation key is not valid', $codes[$result['reason']] ?? 'LICENSE_KEY_INVALID', 422);
+            return ApiResponse::error('The activation key is not valid', array_search($result['reason'], LicenseActivation::REFUSALS, true) ?: 'LICENSE_KEY_INVALID', 422);
         }
 
         return ApiResponse::success(PanelLicense::status() + ['notice' => LicenseReport::notice()], 'Panel activated', 200);

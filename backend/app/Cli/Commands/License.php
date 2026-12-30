@@ -21,6 +21,7 @@ namespace App\Cli\Commands;
 use App\Cli\App;
 use App\Cli\CommandBuilder;
 use App\Services\License\PanelLicense;
+use App\Services\License\LicenseActivation;
 
 /**
  * Activation from the server shell, for when nobody can activate in the panel.
@@ -52,7 +53,7 @@ class License extends App implements CommandBuilder
                         $cli->send('&cUsage: php cli license activate <key>');
                         exit(1);
                     }
-                    $result = PanelLicense::activate($key);
+                    $result = LicenseActivation::activate($key);
                     if (!$result['valid']) {
                         $cli->send('&cThe key was not accepted: ' . self::reason($result['reason']));
                         exit(1);
@@ -123,6 +124,7 @@ class License extends App implements CommandBuilder
             'other_installation' => 'the key was issued for another installation',
             'expired' => 'the key has expired',
             'revoked' => 'the key was revoked',
+            'unreachable' => 'the panel of the provider did not answer, please try again later',
             default => 'the key is not valid',
         };
     }

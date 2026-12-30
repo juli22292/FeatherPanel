@@ -62,7 +62,7 @@ class PanelLicenseTest extends TestCase
         $this->assertFalse($other['valid']);
         $this->assertSame('other_installation', $other['reason']);
 
-        $result = PanelLicense::activate($key);
+        $result = PanelLicense::store($key);
         $this->assertTrue($result['valid']);
         $this->assertSame('signed', $result['type']);
         $this->assertSame('Kunde GmbH', $result['label']);
@@ -90,7 +90,7 @@ class PanelLicenseTest extends TestCase
         $this->assertSame('expired', PanelLicense::inspect($expired, $installation)['reason']);
 
         $key = $this->issue(['iid' => $installation, 'kid' => 'aaaaaaaaaaaaaaaa']);
-        $this->assertTrue(PanelLicense::activate($key)['valid']);
+        $this->assertTrue(PanelLicense::store($key)['valid']);
         App::getInstance(true)->getConfig()->setSetting(ConfigInterface::PANEL_LICENSE_REVOKED, json_encode(['aaaaaaaaaaaaaaaa']));
         PanelLicense::resetCache();
         $this->assertFalse(PanelLicense::isValid());
@@ -100,8 +100,8 @@ class PanelLicenseTest extends TestCase
     public function testInvalidKeyKeepsTheStoredKey(): void
     {
         $key = $this->issue(['iid' => PanelLicense::installationId()]);
-        PanelLicense::activate($key);
-        $this->assertFalse(PanelLicense::activate('FP1.garbage.garbage')['valid']);
+        PanelLicense::store($key);
+        $this->assertFalse(PanelLicense::store('FP1.garbage.garbage')['valid']);
         $this->assertSame($key, PanelLicense::storedKey());
     }
 

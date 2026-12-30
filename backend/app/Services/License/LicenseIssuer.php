@@ -32,7 +32,11 @@ use App\Config\ConfigInterface;
  * private license key (the content of license.key from deploy/signing/fp-keys.py)
  * in this panel. It is accepted only when it matches PanelLicense::PUBLIC_KEY, so a
  * customer panel can never issue keys. The same key file on the operator's PC stays
- * a working backup: fp-keys.py issues identical keys.
+ * a working backup: fp-keys.py issues signed licenses this panel accepts for activation.
+ *
+ * Customers get a short key. It is derived from the private key and the key ID, so it is
+ * stored nowhere and also exists for keys issued before 1.6.2.6. Only this panel can turn
+ * it into the signed license (see LicenseActivation).
  *
  * Revoking marks a key in this panel's list and, when a GitHub token is stored,
  * adds it to revoked.json on the main branch, which every panel fetches hourly.
@@ -42,6 +46,7 @@ final class LicenseIssuer
     public const REPOSITORY = 'juli22292/FeatherPanel';
     public const REVOCATION_PATH = 'backend/app/Services/License/revoked.json';
     private const BRANCH = 'main';
+    private const SHORT_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
     private const MAX_LABEL = 80;
     private const MAX_DAYS = 36500;
 
@@ -60,7 +65,7 @@ final class LicenseIssuer
             'public_key_configured' => PanelLicense::publicKeyHex() !== null,
             'github_configured' => self::githubToken() !== null,
             'control_configured' => self::controlTokenHash() !== '',
-            'issued' => self::isEnabled() ? array_reverse(self::issued()) : [],
+            'issued' => self::isEnabled() ? array_reverse(self::visible()) : [],
         ];
     }
 
@@ -129,7 +134,7 @@ final class LicenseIssuer
         if ($expiresAt !== null) {
             $payload['exp'] = min($expiresAt, $now + self::MAX_DAYS * 86400);
         }
-        $key = self::signWith($seed, 'FP1', $payload);
+        $license = self::signWith($seed, 'FP1', $payload);
 
         $entry = [
             'kid' => $payload['kid'],
@@ -141,9 +146,110 @@ final class LicenseIssuer
         ];
         self::changeIssued(static fn (array $issued): array => [...$issued, $entry]);
         Database::getPdoConnection()->prepare('INSERT INTO featherpanel_license_keys (kid, token) VALUES (?, ?)')
-            ->execute([$entry['kid'], App::getInstance(true)->encryptValue($key)]);
+            ->execute([$entry['kid'], App::getInstance(true)->encryptValue($license)]);
 
-        return ['key' => $key, 'entry' => $entry];
+        return ['key' => self::shortKey($seed, $entry['kid']), 'entry' => $entry];
+    }
+
+    /**
+     * Exchange an activation key for the signed license of an installation.
+     *
+     * @return array{license: ?string, reason: ?string}
+     */
+    public static function redeem(string $key, string $installation): array
+    {
+        $seed = self::seed();
+        $refuse = static fn (string $reason): array => ['license' => null, 'reason' => $reason];
+        if ($seed === null) {
+            return $refuse('invalid');
+        }
+
+        if (!LicenseActivation::isShortKey($key)) {
+            // Signed keys from before 1.6.2.6 and from fp-keys.py.
+            $status = PanelLicense::inspect($key, $installation);
+            if ($status['type'] !== 'signed') {
+                return $refuse('invalid');
+            }
+            if (!$status['valid']) {
+                return $refuse((string) $status['reason']);
+            }
+
+            return self::isRevoked((string) $status['key_id']) ? $refuse('revoked') : ['license' => $key, 'reason' => null];
+        }
+
+        foreach (self::issued() as $entry) {
+            if (!hash_equals(self::shortKey($seed, $entry['kid']), $key)) {
+                continue;
+            }
+            if ($entry['installation_id'] !== $installation) {
+                return $refuse('other_installation');
+            }
+            if (self::isRevoked($entry['kid'])) {
+                return $refuse('revoked');
+            }
+            if ($entry['expires_at'] !== null && $entry['expires_at'] <= time()) {
+                return $refuse('expired');
+            }
+            $payload = ['v' => 1, 'kid' => $entry['kid'], 'iid' => $installation, 'iat' => $entry['issued_at']];
+            if (is_string($entry['label'] ?? null) && $entry['label'] !== '') {
+                $payload['lbl'] = $entry['label'];
+            }
+            if ($entry['expires_at'] !== null) {
+                $payload['exp'] = $entry['expires_at'];
+            }
+
+            return ['license' => self::signWith($seed, 'FP1', $payload), 'reason' => null];
+        }
+
+        return $refuse('invalid');
+    }
+
+    /** Revoked here or in the public list. The own list counts because the public one only knows published revocations. */
+    public static function isRevoked(string $kid): bool
+    {
+        foreach (self::issued() as $entry) {
+            if ($entry['kid'] === $kid && $entry['revoked_at'] !== null) {
+                return true;
+            }
+        }
+
+        return in_array($kid, PanelLicense::revokedKeyIds(), true);
+    }
+
+    /**
+     * Remove a revoked key from every list. Only its ID, installation and dates stay behind so that
+     * the revocation keeps working; name, note, license and the reports of the panel are deleted.
+     *
+     * @return bool|null null when the key is unknown, false when it is not revoked
+     */
+    public static function delete(string $kid): ?bool
+    {
+        $entry = self::find($kid);
+        if ($entry === null) {
+            return null;
+        }
+        if ($entry['revoked_at'] === null) {
+            return false;
+        }
+        self::update($kid, static fn (array $entry): array => array_merge($entry, ['label' => null, 'deleted_at' => $entry['deleted_at'] ?? time()]));
+        Database::getPdoConnection()->prepare('DELETE FROM featherpanel_license_keys WHERE kid = ?')->execute([$kid]);
+        if (!in_array($entry['installation_id'], array_column(self::visible(), 'installation_id'), true)) {
+            LicensePanels::forget($entry['installation_id']);
+        }
+
+        return true;
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function find(string $kid): ?array
+    {
+        foreach (self::issued() as $entry) {
+            if ($entry['kid'] === $kid) {
+                return $entry;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -189,7 +295,7 @@ final class LicenseIssuer
     }
 
     /**
-     * Keys and notes by key ID.
+     * Signed licenses and notes by key ID.
      *
      * @return array<string, array{key: ?string, note: string}>
      */
@@ -240,6 +346,18 @@ final class LicenseIssuer
     }
 
     /**
+     * The issued keys without the deleted ones.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function visible(): array
+    {
+        return array_values(array_filter(self::issued(), static fn (array $entry): bool => ($entry['deleted_at'] ?? null) === null));
+    }
+
+    /**
+     * Every key ever issued here, including deleted ones.
+     *
      * @return list<array<string, mixed>>
      */
     public static function issued(): array
@@ -374,6 +492,17 @@ final class LicenseIssuer
         sodium_memzero($secret);
 
         return $token;
+    }
+
+    private static function shortKey(string $seed, string $kid): string
+    {
+        $key = LicenseActivation::KEY_PREFIX;
+        $length = LicenseActivation::KEY_LENGTH - strlen($key);
+        foreach (str_split(substr(hash_hmac('sha256', 'activation-key:' . $kid, $seed, true), 0, $length)) as $byte) {
+            $key .= self::SHORT_ALPHABET[ord($byte) % 62];
+        }
+
+        return $key;
     }
 
     private static function controlTokenHash(): string

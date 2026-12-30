@@ -32,11 +32,21 @@ return function (RouteCollection $routes): void {
         Rate::perMinute(20),
         'license-report',
     );
+    $app->registerApiRoute(
+        $routes,
+        'license-activate',
+        '/api/system/license-activate',
+        static fn (Request $request) => (new LicenseControlController())->activate($request),
+        ['POST'],
+        Rate::perMinute(20),
+        'license-activate',
+    );
     $control = [
         ['state', 'GET', '', static fn (Request $request) => (new LicenseControlController())->state($request)],
         ['issue', 'POST', '/keys', static fn (Request $request) => (new LicenseControlController())->issue($request)],
         ['describe', 'PATCH', '/keys/{kid}', static fn (Request $request, array $args) => (new LicenseControlController())->describe($request, (string) $args['kid'])],
         ['revoke', 'POST', '/keys/{kid}/revoke', static fn (Request $request, array $args) => (new LicenseControlController())->revoke($request, (string) $args['kid'])],
+        ['delete', 'DELETE', '/keys/{kid}', static fn (Request $request, array $args) => (new LicenseControlController())->delete($request, (string) $args['kid'])],
         ['notice-send', 'PUT', '/panels/{installation}/notice', static fn (Request $request, array $args) => (new LicenseControlController())->sendNotice($request, (string) $args['installation'])],
         ['notice-withdraw', 'DELETE', '/panels/{installation}/notice', static fn (Request $request, array $args) => (new LicenseControlController())->withdrawNotice($request, (string) $args['installation'])],
     ];

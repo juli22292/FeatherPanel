@@ -31,7 +31,9 @@ Alle Panels laufen mit demselben Release aus diesem Fork. Ausstellen funktionier
 2. Füge unter „Aktivierungsschlüssel ausstellen“ den Inhalt von `license.key` ein und klicke auf „Ausstellen aktivieren“. Das Panel nimmt nur den Schlüssel an, der zum öffentlichen Schlüssel im Release passt. In Kunden-Panels lässt sich das deshalb nicht aktivieren.
 3. Danach stellst du dort Schlüssel aus, siehst alle ausgestellten Schlüssel und kannst sie sperren.
 
-Der Schlüssel wird verschlüsselt in der Datenbank deines Panels gespeichert. `license.key` bleibt auf deinem PC als Backup: Fällt dein Panel aus, stellst du mit `fp-keys.py` weiterhin gültige Schlüssel aus. Schlüssel, die du am PC ausstellst, erscheinen nicht in der Liste im Panel.
+Ab Version 1.6.2.6 ist ein Schlüssel 32 Zeichen lang und beginnt mit `sp_a_`. Trägt ein Kunde ihn ein, fragt sein Panel einmal bei deinem Panel nach (`report_url` in `revoked.json`) und bekommt die signierte Lizenz für seine Installation. Beim Eintragen muss dein Panel deshalb erreichbar sein und selbst mindestens Version 1.6.2.6 haben, danach nicht mehr.
+
+Der Schlüssel wird verschlüsselt in der Datenbank deines Panels gespeichert. `license.key` bleibt auf deinem PC als Backup: Fällt dein Panel aus, stellst du mit `fp-keys.py` weiterhin gültige Schlüssel aus. Kunden können sie ab Version 1.6.2.6 aber erst eintragen, wenn unter deiner Adresse wieder ein Panel mit deinem `license.key` läuft. Schlüssel, die du am PC ausstellst, erscheinen nicht in der Liste im Panel.
 
 Optional: Mit einem Fine-grained GitHub-Token (nur dieses Repository, Berechtigung „Contents: Read and write“) trägt das Panel gesperrte Schlüssel selbst in `revoked.json` ein. Ohne Token sperrt das Panel den Schlüssel nur bei sich, und du trägst die Schlüssel-ID von Hand ein (siehe unten).
 

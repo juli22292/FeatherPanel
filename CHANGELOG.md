@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.6.2.6 (ServerPanel)
+
+- Activation keys are now 32 characters long and start with `sp_a_`. The installation ID (`FP-…`) stays as it is. Panels that are already activated keep working, nothing has to be entered again.
+- A key is only accepted when the provider's panel confirms it. Its answer is signed and bound to the request, so no other server can activate a panel. Only entering a key needs the connection; afterwards the panel keeps working when the provider cannot be reached.
+- Long keys (`FP1.…`) that were already sent out can still be entered and are confirmed the same way. The shared key from 1.5.7.7 can no longer be entered.
+- For providers: revoked licenses can be deleted in the Admin Control Center (0.5). They disappear from every list, the key stays revoked. Update your own panel first, customer panels need it to activate. New keys work on panels from version 1.6.2.6.
+- A revoked key now also reaches the customer panel with its hourly report when no GitHub token is stored.
+
 ## v1.6.2.5 (ServerPanel)
 
 - The installer now also moves an official FeatherPanel with an own `docker-compose.override.yml`. Host names set there, for example for nodes, are carried over. The file is kept under a new name because it is no longer needed. Other own settings that would get lost are still refused before anything is changed.

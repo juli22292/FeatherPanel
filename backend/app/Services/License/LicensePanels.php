@@ -66,6 +66,12 @@ final class LicensePanels
             }
         }
 
+        $issued = LicenseIssuer::find((string) $license['key_id']);
+        if (($issued['deleted_at'] ?? null) !== null) {
+            // A deleted license stays revoked, but its panel no longer appears in any list.
+            return self::answer($installation, $nonce, $license, null);
+        }
+
         $now = time();
         $seen = is_string($known['notice_id'] ?? null) && ($report['notice_seen'] ?? null) === $known['notice_id'];
         $pdo = Database::getPdoConnection();
@@ -89,14 +95,21 @@ final class LicensePanels
             self::withdrawNotice($installation);
         }
 
-        $panel = self::find($installation);
+        return self::answer($installation, $nonce, $license, self::find($installation));
+    }
 
+    /**
+     * @param array<string, mixed> $license
+     * @param array<string, mixed>|null $panel
+     */
+    private static function answer(string $installation, string $nonce, array $license, ?array $panel): ?string
+    {
         return LicenseIssuer::sign(LicenseReport::ANSWER_PREFIX, [
             'v' => 1,
             'iid' => $installation,
             'nonce' => $nonce,
             'key' => self::newerKey($installation, (string) $license['key_id'], (int) $license['issued_at']),
-            'revoked' => in_array($license['key_id'], PanelLicense::revokedKeyIds(), true) ? $license['key_id'] : null,
+            'revoked' => LicenseIssuer::isRevoked((string) $license['key_id']) ? $license['key_id'] : null,
             'notice' => $panel === null || $panel['notice_id'] === null ? null : [
                 'id' => $panel['notice_id'], 'reason' => $panel['notice_reason'], 'at' => (int) $panel['notice_at'],
             ],
@@ -135,6 +148,12 @@ final class LicensePanels
         }
 
         return $panels;
+    }
+
+    /** Delete everything known about a panel; its IP addresses go with it. */
+    public static function forget(string $installation): void
+    {
+        Database::getPdoConnection()->prepare('DELETE FROM featherpanel_license_panels WHERE installation_id = ?')->execute([$installation]);
     }
 
     /** Suggest returning to the official FeatherPanel; the panel shows it after its next report. */

@@ -23,6 +23,7 @@ use App\Services\License\PanelLicense;
 use App\Services\License\LicenseIssuer;
 use App\Services\License\LicensePanels;
 use App\Services\License\LicenseReport;
+use App\Services\License\LicenseActivation;
 use Symfony\Component\HttpFoundation\Request;
 use App\Controllers\System\LicenseControlController;
 
@@ -83,7 +84,7 @@ class LicenseControlTest extends TestCase
     public function testReportListsThePanelAndTheAnswerIsAccepted(): void
     {
         $issued = LicenseIssuer::issue($this->installation, 'Kunde GmbH', 30);
-        $this->assertTrue(PanelLicense::activate($issued['key'])['valid']);
+        $this->assertTrue(LicenseActivation::activate($issued['key'])['valid']);
 
         $report = LicenseReport::prepare('running');
         $this->assertSame('https://panel.example.org/api/system/license-report', $report['url']);
@@ -100,7 +101,7 @@ class LicenseControlTest extends TestCase
 
     public function testAnswersForAnotherPanelOrReportAreRefused(): void
     {
-        PanelLicense::activate(LicenseIssuer::issue($this->installation, null, null)['key']);
+        LicenseActivation::activate(LicenseIssuer::issue($this->installation, null, null)['key']);
         $body = LicenseReport::prepare('running')['body'];
         $answer = LicensePanels::receive($body, self::IP);
         $this->assertIsString($answer);
@@ -115,7 +116,7 @@ class LicenseControlTest extends TestCase
 
     public function testInvalidReportsAreRefused(): void
     {
-        $key = LicenseIssuer::issue($this->installation, null, null)['key'];
+        $key = LicenseIssuer::redeem(LicenseIssuer::issue($this->installation, null, null)['key'], $this->installation)['license'];
         $valid = ['installation_id' => $this->installation, 'key' => $key, 'version' => 'v1.6.2.2', 'state' => 'running', 'notice_seen' => null, 'nonce' => str_repeat('a', 32)];
         foreach ([
             ['installation_id' => 'x'], ['installation_id' => self::OTHER], ['key' => 'FP1.x.y'], ['version' => '<b>'],
@@ -133,7 +134,7 @@ class LicenseControlTest extends TestCase
     public function testRenewedKeyAndRevocationReachThePanel(): void
     {
         $first = LicenseIssuer::issue($this->installation, 'Kunde', 5);
-        PanelLicense::activate($first['key']);
+        LicenseActivation::activate($first['key']);
         $second = LicenseIssuer::issue($this->installation, 'Kunde', 400);
         $this->exchange(LicenseReport::prepare('running')['body']);
         $this->assertSame($second['entry']['kid'], PanelLicense::status()['key_id']);
@@ -153,7 +154,7 @@ class LicenseControlTest extends TestCase
 
     public function testNoticeIsShownConfirmedAndWithdrawn(): void
     {
-        PanelLicense::activate(LicenseIssuer::issue($this->installation, 'Kunde', null)['key']);
+        LicenseActivation::activate(LicenseIssuer::issue($this->installation, 'Kunde', null)['key']);
         $this->assertFalse(LicensePanels::sendNotice($this->installation, 'Zu frueh'));
         $this->exchange(LicenseReport::prepare('running')['body']);
         $this->assertTrue(LicensePanels::sendNotice($this->installation, 'Bitte umstellen'));
@@ -178,7 +179,7 @@ class LicenseControlTest extends TestCase
     public function testNothingIsSentWithoutAddressOrKey(): void
     {
         $this->assertNull(LicenseReport::prepare('running'));
-        PanelLicense::activate(LicenseIssuer::issue($this->installation, null, null)['key']);
+        LicenseActivation::activate(LicenseIssuer::issue($this->installation, null, null)['key']);
         $this->assertNotNull(LicenseReport::prepare('running'));
         App::getInstance(true)->getConfig()->setSetting(ConfigInterface::PANEL_LICENSE_REPORT_URL, null);
         $this->assertNull(LicenseReport::prepare('running'));
@@ -233,6 +234,87 @@ class LicenseControlTest extends TestCase
         $entry = $this->data($controller->state($this->request($token)))['issued'][0];
         $this->assertSame(['Neuer Name', ''], [$entry['label'], $entry['note']]);
         $this->assertNotNull($entry['revoked_at']);
+    }
+
+    public function testShortKeyIsExchangedForTheSignedLicense(): void
+    {
+        $controller = new LicenseControlController();
+        $issued = LicenseIssuer::issue($this->installation, 'Kunde', 30);
+        $this->assertMatchesRegularExpression('/^sp_a_[0-9A-Za-z]{27}$/D', $issued['key']);
+        $nonce = bin2hex(random_bytes(16));
+        $body = ['installation_id' => $this->installation, 'key' => $issued['key'], 'nonce' => $nonce];
+        $answer = $this->data($controller->activate($this->request(null, $body)))['answer'];
+
+        // Only the answer to exactly this request counts, and only with the provider's signature.
+        $this->assertSame('unreachable', LicenseActivation::accept($answer, $this->installation, bin2hex(random_bytes(16)))['reason']);
+        $this->assertSame('unreachable', LicenseActivation::accept($answer, self::OTHER, $nonce)['reason']);
+        $this->assertSame('unreachable', LicenseActivation::accept(substr($answer, 0, -4) . 'AAAA', $this->installation, $nonce)['reason']);
+        $this->assertSame('', PanelLicense::storedKey());
+        $this->assertTrue(LicenseActivation::accept($answer, $this->installation, $nonce)['valid']);
+        $status = PanelLicense::status();
+        $this->assertSame([$issued['entry']['kid'], 'Kunde', $issued['entry']['expires_at']], [$status['key_id'], $status['label'], $status['expires_at']]);
+
+        $code = fn (array $change): string => json_decode((string) $controller->activate($this->request(null, $change + $body))->getContent(), true)['error_code'];
+        $this->assertSame('LICENSE_KEY_OTHER_INSTALLATION', $code(['installation_id' => self::OTHER]));
+        $this->assertSame('LICENSE_KEY_INVALID', $code(['key' => 'sp_a_' . str_repeat('A', 27)]));
+        $this->assertSame('LICENSE_KEY_INVALID', $code(['nonce' => 'x']));
+        LicenseIssuer::revoke($issued['entry']['kid']);
+        $this->assertSame('LICENSE_KEY_REVOKED', $code([]));
+        LicenseIssuer::removeSigningKey();
+        $this->assertSame(404, $controller->activate($this->request(null, $body))->getStatusCode());
+    }
+
+    public function testAPanelCannotActivateItselfWithoutTheProvider(): void
+    {
+        $issued = LicenseIssuer::issue($this->installation, null, null);
+        $long = LicenseIssuer::redeem($issued['key'], $this->installation)['license'];
+        LicenseIssuer::removeSigningKey();
+        App::getInstance(true)->getConfig()->setSetting(ConfigInterface::PANEL_LICENSE_REPORT_URL, 'https://127.0.0.1:1');
+        foreach ([$issued['key'], $long] as $key) {
+            $this->assertSame(['valid' => false, 'reason' => 'unreachable'], LicenseActivation::activate($key));
+        }
+        $this->assertSame('invalid', LicenseActivation::activate('some password')['reason']);
+        $this->assertSame('', PanelLicense::storedKey());
+
+        App::getInstance(true)->getConfig()->setSetting(ConfigInterface::PANEL_LICENSE_REPORT_URL, null);
+        $this->assertSame('https://server-panel.carrot.gay', PanelLicense::providerUrl());
+    }
+
+    public function testDeletedKeyDisappearsButStaysRevoked(): void
+    {
+        $controller = new LicenseControlController();
+        $token = LicenseIssuer::createControlToken();
+        $issued = LicenseIssuer::issue($this->installation, 'Kunde', null);
+        $kid = $issued['entry']['kid'];
+        LicenseActivation::activate($issued['key']);
+        $body = LicenseReport::prepare('running')['body'];
+        $this->exchange($body);
+
+        $this->assertSame(401, $controller->delete($this->request(null), $kid)->getStatusCode());
+        $this->assertSame(404, $controller->delete($this->request($token), 'ffffffffffffffff')->getStatusCode());
+        $this->assertSame(409, $controller->delete($this->request($token), $kid)->getStatusCode());
+        LicenseIssuer::revoke($kid);
+        $this->assertSame(200, $controller->delete($this->request($token), $kid)->getStatusCode());
+
+        $state = $this->data($controller->state($this->request($token)));
+        $this->assertSame([[], []], [$state['issued'], $state['panels']]);
+        $this->assertSame([], LicenseIssuer::status()['issued']);
+        $this->assertStringNotContainsString('Kunde', (string) json_encode(LicenseIssuer::issued()));
+
+        // The hourly download replaces the public list; without a GitHub token it does not contain the key.
+        App::getInstance(true)->getConfig()->setSetting(ConfigInterface::PANEL_LICENSE_REVOKED, null);
+        PanelLicense::resetCache();
+        $this->assertSame('revoked', LicenseIssuer::redeem($issued['key'], $this->installation)['reason']);
+        $this->exchange($body);
+        $this->assertSame('revoked', PanelLicense::status()['reason']);
+        $this->assertSame([], LicensePanels::all());
+
+        // A new license for the same installation works and is listed again.
+        $new = LicenseIssuer::issue($this->installation, 'Kunde', null);
+        $this->exchange($body);
+        $this->assertTrue(PanelLicense::isValid());
+        $this->exchange(LicenseReport::prepare('running')['body']);
+        $this->assertSame($new['entry']['kid'], LicensePanels::all()[0]['kid']);
     }
 
     /** @param array<string, mixed> $body */
